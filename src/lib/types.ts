@@ -39,6 +39,9 @@ export const HOME_FOR_ROLE: Record<UserRole, string> = {
 export type Profile = {
   id: string;
   full_name: string;
+  /** Login identifier. Users never sign in with an email address. */
+  username: string;
+  /** Synthetic address Supabase Auth uses internally; not a real inbox. */
   email: string;
   phone: string | null;
   role: UserRole;

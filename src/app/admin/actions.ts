@@ -7,6 +7,11 @@ import { requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { InputMethod, ProductionStage, UserRole } from "@/lib/types";
+import {
+  authEmailForUsername,
+  normalizeUsername,
+  validateUsername,
+} from "@/lib/username";
 
 export type ActionState = {
   ok?: boolean;
@@ -330,13 +335,14 @@ export async function createUser(
 ): Promise<ActionState> {
   await requireRole(["admin"]);
 
-  const email = str(formData, "email").toLowerCase();
+  const username = normalizeUsername(str(formData, "username"));
   const password = String(formData.get("password") ?? "");
   const fullName = str(formData, "full_name");
   const role = (str(formData, "role") || "line_incharge") as UserRole;
 
   const fieldErrors: Record<string, string> = {};
-  if (!email) fieldErrors.email = "Email is required.";
+  const usernameError = validateUsername(username);
+  if (usernameError) fieldErrors.username = usernameError;
   if (password.length < 8) fieldErrors.password = "Use at least 8 characters.";
   if (!fullName) fieldErrors.full_name = "Full name is required.";
   if (Object.keys(fieldErrors).length) {
@@ -350,11 +356,29 @@ export async function createUser(
     return { error: e instanceof Error ? e.message : "Service role key missing." };
   }
 
+  const { data: taken } = await admin
+    .from("profiles")
+    .select("id")
+    .eq("username", username)
+    .maybeSingle();
+
+  if (taken) {
+    return {
+      error: "That username is already taken.",
+      fieldErrors: { username: "Already in use." },
+    };
+  }
+
   const { data, error } = await admin.auth.admin.createUser({
-    email,
+    email: authEmailForUsername(username),
     password,
     email_confirm: true,
-    user_metadata: { full_name: fullName, role, phone: str(formData, "phone") || null },
+    user_metadata: {
+      username,
+      full_name: fullName,
+      role,
+      phone: str(formData, "phone") || null,
+    },
   });
 
   if (error || !data.user) {
@@ -365,9 +389,9 @@ export async function createUser(
   await admin
     .from("profiles")
     .update({
+      username,
       full_name: fullName,
       role,
-      email,
       phone: str(formData, "phone") || null,
     })
     .eq("id", data.user.id);
@@ -380,7 +404,10 @@ export async function createUser(
   }
 
   revalidateAll();
-  return { ok: true, message: `${fullName} can now sign in.` };
+  return {
+    ok: true,
+    message: `${fullName} can now sign in with the username "${username}".`,
+  };
 }
 
 export async function updateUser(

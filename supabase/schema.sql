@@ -32,6 +32,8 @@ exception when duplicate_object then null; end $enum$;
 create table if not exists public.profiles (
   id          uuid primary key references auth.users (id) on delete cascade,
   full_name   text not null default '',
+  -- Login identifier. Users never sign in with an email address.
+  username    text not null,
   email       text not null default '',
   phone       text,
   role        public.user_role not null default 'line_incharge',
@@ -154,6 +156,9 @@ create table if not exists public.production_entries (
   unique (assignment_id, entry_date, slot_key)
 );
 
+create unique index if not exists profiles_username_lower_key
+  on public.profiles (lower(username));
+
 create index if not exists idx_assignments_order  on public.order_assignments (order_id, stage);
 create index if not exists idx_assignments_line   on public.order_assignments (line_id);
 create index if not exists idx_plans_assignment   on public.daily_plans (assignment_id, plan_date desc);
@@ -187,17 +192,28 @@ end $blk$;
 -- ---------------------------------------------------------------------
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $fn$
+declare
+  v_username text;
 begin
-  insert into public.profiles (id, email, full_name, phone, role)
+  v_username := coalesce(
+    nullif(lower(new.raw_user_meta_data ->> 'username'), ''),
+    nullif(lower(regexp_replace(split_part(coalesce(new.email, ''), '@', 1),
+                                '[^a-zA-Z0-9._-]', '', 'g')), ''),
+    'user-' || left(replace(new.id::text, '-', ''), 8)
+  );
+
+  insert into public.profiles (id, email, username, full_name, phone, role)
   values (
     new.id,
     coalesce(new.email, ''),
+    v_username,
     coalesce(new.raw_user_meta_data ->> 'full_name', ''),
     new.raw_user_meta_data ->> 'phone',
     coalesce((new.raw_user_meta_data ->> 'role')::public.user_role, 'line_incharge')
   )
   on conflict (id) do update
     set email     = excluded.email,
+        username  = coalesce(nullif(excluded.username, ''), public.profiles.username),
         full_name = coalesce(nullif(excluded.full_name, ''), public.profiles.full_name),
         role      = excluded.role;
   return new;
@@ -225,6 +241,19 @@ create or replace function public.is_md()
 returns boolean language sql stable security definer set search_path = public as $fn$
   select coalesce((select role = 'md' from public.profiles where id = auth.uid()), false);
 $fn$;
+
+-- Username -> auth email, used by the sign-in screen while still anonymous.
+-- Returns nothing but the synthetic address the app authenticates with.
+create or replace function public.auth_email_for_username(p_username text)
+returns text language sql stable security definer set search_path = public as $fn$
+  select email
+  from public.profiles
+  where lower(username) = lower(trim(p_username))
+  limit 1;
+$fn$;
+
+revoke all on function public.auth_email_for_username(text) from public;
+grant execute on function public.auth_email_for_username(text) to anon, authenticated;
 
 -- Does the current user run this production line?
 create or replace function public.runs_line(target_line uuid)

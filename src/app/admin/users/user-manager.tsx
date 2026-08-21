@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { KeyRound, Save, Trash2, UserPlus } from "lucide-react";
+import { AtSign, KeyRound, Save, Trash2, UserPlus } from "lucide-react";
 
 import {
   createUser,
@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/primitives";
 import { Badge, Card, CardBody, CardHeader } from "@/components/ui/surface";
 import { ROLE_LABEL, type ProductionLine, type Profile, type UserRole } from "@/lib/types";
+import { USERNAME_PATTERN } from "@/lib/username";
 
 const ROLES: UserRole[] = ["admin", "md", "line_incharge"];
 
@@ -56,19 +57,25 @@ export function NewUserForm({ lines }: { lines: ProductionLine[] }) {
                 </Field>
 
                 <Field
-                  label="Email address"
-                  htmlFor="email"
+                  label="Username"
+                  htmlFor="username"
                   required
-                  error={state.fieldErrors?.email}
-                  hint="This is the sign-in ID."
+                  error={state.fieldErrors?.username}
+                  hint="What they type to sign in. Letters, numbers, dots, dashes or underscores."
                 >
                   <Input
-                    id="email"
-                    name="email"
-                    type="email"
+                    id="username"
+                    name="username"
+                    type="text"
                     required
                     autoComplete="off"
-                    placeholder="ravi@company.com"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    minLength={3}
+                    maxLength={30}
+                    pattern={USERNAME_PATTERN}
+                    placeholder="ravi.kumar"
                   />
                 </Field>
 
@@ -77,7 +84,7 @@ export function NewUserForm({ lines }: { lines: ProductionLine[] }) {
                   htmlFor="password"
                   required
                   error={state.fieldErrors?.password}
-                  hint="At least 8 characters. Share it with the user directly."
+                  hint="At least 8 characters. Give it to the user directly; they can keep or change it later."
                 >
                   <Input
                     id="password"
@@ -169,9 +176,12 @@ export function UserRow({
             {!user.is_active && <Badge tone="clay">Deactivated</Badge>}
             {isSelf && <Badge>You</Badge>}
           </p>
-          <p className="mt-0.5 text-xs text-ink-muted">
-            {user.email}
-            {user.phone ? ` · ${user.phone}` : ""}
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
+            <span className="inline-flex items-center gap-1 rounded bg-surface-muted px-1.5 py-0.5 font-medium text-ink-soft">
+              <AtSign className="size-3" aria-hidden />
+              {user.username}
+            </span>
+            {user.phone ? <span>{user.phone}</span> : null}
           </p>
           {user.role === "line_incharge" && (
             <p className="mt-1 text-xs text-ink-soft">
@@ -189,7 +199,7 @@ export function UserRow({
           <form action={deleteUser}>
             <input type="hidden" name="id" value={user.id} />
             <ConfirmButton
-              confirm={`Permanently delete ${user.full_name || user.email}? They will lose access immediately.`}
+              confirm={`Permanently delete ${user.full_name || user.username} (${user.username})? They will lose access immediately.`}
               className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-clay-700 transition-colors hover:bg-clay-50"
             >
               <Trash2 className="size-4" aria-hidden />
@@ -217,6 +227,18 @@ export function UserRow({
                         name="full_name"
                         defaultValue={user.full_name}
                         required
+                      />
+                    </Field>
+                    <Field
+                      label="Username"
+                      htmlFor={`${user.id}-username`}
+                      hint="Fixed after creation. Delete and recreate to change it."
+                    >
+                      <Input
+                        id={`${user.id}-username`}
+                        defaultValue={user.username}
+                        readOnly
+                        disabled
                       />
                     </Field>
                     <Field label="Phone" htmlFor={`${user.id}-phone`}>

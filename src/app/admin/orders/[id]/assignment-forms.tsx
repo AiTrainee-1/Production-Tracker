@@ -221,7 +221,7 @@ export function AssignLineForm({
                       <option value="">Keep current in-charges</option>
                       {incharges.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.full_name || p.email}
+                          {p.full_name || p.username}
                         </option>
                       ))}
                     </Select>

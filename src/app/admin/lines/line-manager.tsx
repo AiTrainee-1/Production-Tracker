@@ -142,10 +142,10 @@ export function LineRow({
                   <input type="hidden" name="line_id" value={line.id} />
                   <input type="hidden" name="profile_id" value={person.id} />
                   <span className="inline-flex items-center gap-1 rounded border border-brand-200 bg-brand-50 py-0.5 pr-1 pl-2 text-xs font-medium text-brand-700">
-                    {person.full_name || person.email}
+                    {person.full_name || person.username}
                     <ConfirmButton
-                      confirm={`Remove ${person.full_name || person.email} from line ${line.code}?`}
-                      aria-label={`Remove ${person.full_name || person.email} from line ${line.code}`}
+                      confirm={`Remove ${person.full_name || person.username} from line ${line.code}?`}
+                      aria-label={`Remove ${person.full_name || person.username} from line ${line.code}`}
                       className="flex size-6 items-center justify-center rounded text-brand-500 hover:bg-brand-100 hover:text-clay-700"
                     >
                       <UserMinus className="size-3.5" aria-hidden />
@@ -170,7 +170,7 @@ export function LineRow({
                     </option>
                     {unassigned.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.full_name || p.email}
+                        {p.full_name || p.username}
                       </option>
                     ))}
                   </Select>

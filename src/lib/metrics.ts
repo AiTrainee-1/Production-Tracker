@@ -1,4 +1,4 @@
-import { toMinutes, toTimeString } from "./time";
+import { toMinutes, toTimeString } from "./time.ts";
 import type {
   DailyPlan,
   OrderAssignment,

@@ -56,6 +56,10 @@ export default async function AdminOverviewPage() {
   );
   const hasMd = profiles.some((p) => p.role === "md" && p.is_active);
 
+  // The shipped default is deliberately weak so first sign-in works out of the
+  // box; say so loudly until it is changed.
+  const usingDefaultAdminPassword = process.env.ADMIN_PASSWORD === "admin123";
+
   const setupItems = [
     {
       done: lines.length > 0,
@@ -136,6 +140,19 @@ export default async function AdminOverviewPage() {
           hint={`Forecast ${formatNumber(summary.totals.projected)} pcs by close`}
         />
       </div>
+
+      {usingDefaultAdminPassword && (
+        <Alert tone="error" title="Default admin password is still in use">
+          <code className="font-semibold">ADMIN_PASSWORD</code> is still set to
+          the shipped default. Anyone who can reach this app can sign in as an
+          administrator. Change it in <code>.env</code> (and in your Vercel
+          environment variables), and change the password on the{" "}
+          <Link href="/admin/users" className="font-semibold underline">
+            admin account itself
+          </Link>{" "}
+          before this goes live.
+        </Alert>
+      )}
 
       {/* ---------------------------------------------------------- warnings */}
       {(unassignedOrders.length > 0 || linesWithoutIncharge.length > 0 || !hasMd) && (

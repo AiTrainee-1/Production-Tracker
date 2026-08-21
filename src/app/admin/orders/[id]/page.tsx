@@ -182,7 +182,7 @@ export default async function AdminOrderDetailPage({
                         <span className="inline-flex items-center gap-1">
                           <Users className="size-3.5" aria-hidden />
                           {people.length > 0
-                            ? people.map((p) => p.full_name || p.email).join(", ")
+                            ? people.map((p) => p.full_name || p.username).join(", ")
                             : "No in-charge assigned"}
                         </span>
                         {assignment.target_quantity ? (

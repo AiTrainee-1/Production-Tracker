@@ -15,7 +15,7 @@ app — there is no separate backend.
 
 | Role | Signs in at | Can do |
 |------|-------------|--------|
-| **Admin** | `/admin` | Create orders, assign lines per stage, choose hourly vs shift input, manage shift timings, create MD and Line In-charge users, assign in-charges to lines |
+| **Admin** | `/admin` | Full control: create orders, assign lines per stage, choose hourly vs shift input, manage shift timings, create Admin / MD / Line In-charge users, reset passwords, deactivate or delete accounts, assign in-charges to lines |
 | **MD** | `/md` | The management dashboard — order selector, stage tabs, KPIs, planned-vs-actual charts, line-wise performance, forecast, profit/loss |
 | **Line In-charge** | `/line` | Plan their line's day (day target + per hour / per shift), then record actual output as each slot closes |
 
@@ -31,6 +31,8 @@ section server-side. Row Level Security enforces the same rules in the database.
 
 1. Create a project at [supabase.com](https://supabase.com).
 2. Open **SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql).
+   If your project was created before usernames were added, also run
+   [`supabase/migrations/001_usernames.sql`](supabase/migrations/001_usernames.sql).
    It creates every table, the `updated_at` triggers, the auth-user → profile
    trigger, all RLS policies, and the `order-images` storage bucket.
    The script is idempotent — safe to re-run.
@@ -48,6 +50,9 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon key>
 SUPABASE_SERVICE_ROLE_KEY=<service role key>
 NEXT_PUBLIC_FACTORY_TIMEZONE=Asia/Kolkata
 NEXT_PUBLIC_CURRENCY=INR
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=admin123
+AUTH_EMAIL_DOMAIN=productiontracker.local
 ```
 
 `SUPABASE_SERVICE_ROLE_KEY` is server-only. It is used solely by the admin
@@ -60,20 +65,31 @@ clock.
 
 ### 2.3 First admin
 
-Supabase has no users yet, and only an admin can create users, so bootstrap one:
+There is no manual bootstrap step. The credentials in `.env` provision the
+first administrator the first time they are used to sign in:
 
-1. **Authentication → Users → Add user → Create new user**, tick
-   *Auto Confirm User*.
-2. Run this in the SQL Editor with that email:
-
-```sql
-update public.profiles
-set role = 'admin', full_name = 'System Admin'
-where email = 'you@example.com';
+```
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=admin123
 ```
 
-Sign in at `/login`. From **Users** you can now create the MD and the line
-in-charges directly in the app.
+Go to `/login`, enter those, and an admin account is created and you are signed
+straight in. It only fires when that username does not already exist **and**
+the submitted password matches the configured one, so a stray login attempt
+cannot create it.
+
+> **These defaults are deliberately weak so first run works out of the box.**
+> They are a setup convenience, not a production credential. Change
+> `ADMIN_PASSWORD` in `.env` and in Vercel, and change the password on the
+> admin account itself under **Users**, before anyone outside your network can
+> reach the app. The admin dashboard shows a red banner until you do.
+
+Everyone else is created from **`/admin/users`** — MD, Line In-charge and
+further Admin accounts, each with their own username and password.
+
+**If you are ever locked out:** delete every admin account in
+**Supabase → Authentication → Users**, and the `ADMIN_USERNAME` /
+`ADMIN_PASSWORD` pair will provision a fresh one on the next sign-in.
 
 ### 2.4 Run it
 
@@ -84,6 +100,31 @@ npm install
 ```bash
 npm run dev
 ```
+
+### 2.5 How sign-in works
+
+Everyone signs in with a **username and password** — no email addresses.
+
+Supabase Auth requires an email internally, so each account gets a synthetic,
+non-deliverable one: `<username>@<AUTH_EMAIL_DOMAIN>`. Nothing is ever sent to
+it; accounts are created pre-confirmed by an admin. At sign-in the app resolves
+the username to that address through a `security definer` function
+(`auth_email_for_username`) which returns nothing but the address itself.
+
+Access control is enforced in two independent places:
+
+- **Routing** — `src/proxy.ts` bounces signed-out visitors to `/login`, and
+  `requireRole()` in each section's layout redirects anyone with the wrong role
+  to their own home. Roles are read from the database on every request, so a
+  change takes effect immediately without re-login.
+- **Data** — Postgres Row Level Security. An MD cannot write orders or plans,
+  a Line In-charge can only write plans and output for lines they are assigned
+  to, and only admins can manage users, lines and shift timings. Even a crafted
+  API call with a valid token cannot cross those lines.
+
+Usernames are fixed after creation — delete and recreate to change one. Admins
+can reset any password and deactivate any account; a deactivated user is signed
+out and refused at the next attempt.
 
 ---
 
@@ -98,11 +139,12 @@ plus either the working window (e.g. 08:30–20:00) or a shift timing set.
 rows for shift-based. The slot key is its start time, so entries stay attached
 even if labels change.
 
-**Planning.** The in-charge sets a day target and a per-hour / per-shift figure.
-"Split" spreads the day target evenly; "Apply" puts the same number on every
-slot; any individual slot can then be overridden. The result is written to
-`daily_plans` + `plan_slots`, so the plan is frozen even if shift timings are
-edited later.
+**Planning.** The in-charge sets a day target, which splits itself evenly across
+the hours or shifts; or sets a per-hour / per-shift figure, which applies to all
+of them. Either way the slot rows below update live and any single slot can then
+be overridden — the three fields are always views of the same numbers. The
+result is written to `daily_plans` + `plan_slots`, so the plan is frozen even if
+the shift timings are edited later.
 
 **Entry.** The in-charge records pieces for the current slot. On save the next
 slot opens automatically. Past slots stay editable so mistakes can be corrected;
@@ -131,7 +173,7 @@ currency.
 1. Push the repository to GitHub.
 2. **Vercel → Add New → Project**, import it. The framework preset is detected
    automatically; no build settings need changing.
-3. Add the five environment variables from §2.2 under
+3. Add the environment variables from §2.2 under
    **Settings → Environment Variables** (Production *and* Preview).
 4. Deploy.
 

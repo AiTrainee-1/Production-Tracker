@@ -3,19 +3,39 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LogOut, Menu, X } from "lucide-react";
+import {
+  ClipboardList,
+  Factory,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Timer,
+  Users,
+  X,
+} from "lucide-react";
 
 import { BrandLockup } from "@/components/brand-logo";
+import type { NavIcon, NavItem } from "@/lib/nav";
 import { cn, initialsOf } from "@/lib/utils";
 import { ROLE_LABEL, type Profile } from "@/lib/types";
 
-export type NavItem = {
-  href: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
-  /** Match nested routes too (default: exact match only for the section root) */
-  exact?: boolean;
+/**
+ * Icon name -> component, resolved on the client side of the boundary.
+ * Typing it as Record<NavIcon, ...> makes TypeScript fail the build if a new
+ * icon name is added to lib/nav without an implementation here.
+ */
+const NAV_ICONS: Record<
+  NavIcon,
+  React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>
+> = {
+  dashboard: LayoutDashboard,
+  orders: ClipboardList,
+  lines: Factory,
+  shifts: Timer,
+  users: Users,
 };
+
+export type { NavItem };
 
 function isActive(pathname: string, item: NavItem) {
   if (item.exact) return pathname === item.href;
@@ -35,6 +55,7 @@ function NavList({
     <nav aria-label="Main" className="flex-1 space-y-0.5 px-3 py-3">
       {items.map((item) => {
         const active = isActive(pathname, item);
+        const Icon = NAV_ICONS[item.icon];
         return (
           <Link
             key={item.href}
@@ -48,7 +69,7 @@ function NavList({
                 : "text-brand-100 hover:bg-brand-700 hover:text-white",
             )}
           >
-            <item.icon
+            <Icon
               className={cn("size-4.5 shrink-0", active ? "text-mint-200" : "text-brand-300")}
               aria-hidden
             />
@@ -68,11 +89,11 @@ function UserFooter({ profile }: { profile: Profile }) {
           aria-hidden
           className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sage-300 font-display text-xs font-semibold text-brand-800"
         >
-          {initialsOf(profile.full_name || profile.email)}
+          {initialsOf(profile.full_name || profile.username)}
         </span>
         <span className="min-w-0 leading-tight">
           <span className="block truncate text-[13px] font-medium text-white">
-            {profile.full_name || profile.email}
+            {profile.full_name || profile.username}
           </span>
           <span className="block truncate text-[11px] text-brand-200">
             {ROLE_LABEL[profile.role]}
