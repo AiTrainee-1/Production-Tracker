@@ -1,0 +1,181 @@
+@import "tailwindcss";
+
+/* =====================================================================
+   ProductionTracker design tokens
+   Style:      Minimalism & Swiss Style (grid-based, high contrast)
+   Palette:    #B7E5CD mint · #8ABEB9 sage · #305669 deep · #C1785A clay
+   Typography: Outfit (display) / Work Sans (body)
+   Density:    dashboard-dense (8–32px rhythm)
+   ===================================================================== */
+
+@theme {
+  /* --- Brand: #305669 ------------------------------------------------ */
+  --color-brand-50: #f1f6f8;
+  --color-brand-100: #deeaef;
+  --color-brand-200: #bdd3dc;
+  --color-brand-300: #93b3c1;
+  --color-brand-400: #5f8a9e;
+  --color-brand-500: #305669;
+  --color-brand-600: #2a4b5b;
+  --color-brand-700: #223c49;
+  --color-brand-800: #1a2e38;
+  --color-brand-900: #132229;
+
+  /* --- Sage: #8ABEB9 ------------------------------------------------- */
+  --color-sage-50: #f0f8f7;
+  --color-sage-100: #dcefed;
+  --color-sage-200: #bcdfdb;
+  --color-sage-300: #8abeb9;
+  --color-sage-400: #6ba8a2;
+  --color-sage-500: #4f8b85;
+  --color-sage-600: #3e6f6a;
+  --color-sage-700: #325854;
+  --color-sage-800: #274441;
+  --color-sage-900: #1c302e;
+
+  /* --- Mint: #B7E5CD ------------------------------------------------- */
+  --color-mint-50: #f2fbf6;
+  --color-mint-100: #e2f5ea;
+  --color-mint-200: #b7e5cd;
+  --color-mint-300: #92d5b3;
+  --color-mint-400: #6bbf95;
+  --color-mint-500: #4ca279;
+  --color-mint-600: #3a8461;
+  --color-mint-700: #2f6a4f;
+  --color-mint-800: #26543f;
+  --color-mint-900: #1b3b2d;
+
+  /* --- Clay: #C1785A ------------------------------------------------- */
+  --color-clay-50: #fbf3ef;
+  --color-clay-100: #f6e4db;
+  --color-clay-200: #ebc7b6;
+  --color-clay-300: #dca189;
+  --color-clay-400: #ce8a6d;
+  --color-clay-500: #c1785a;
+  --color-clay-600: #a5624a;
+  --color-clay-700: #874e3b;
+  --color-clay-800: #6a3d2e;
+  --color-clay-900: #4c2b21;
+
+  /* --- Semantic surfaces --------------------------------------------- */
+  --color-canvas: #f4f7f9;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f7fafb;
+  --color-line: #dde8ec;
+  --color-line-strong: #c6d7de;
+  --color-ink: #14252d;
+  --color-ink-soft: #33505c;
+  --color-ink-muted: #4d6975;
+
+  /* --- Status (always paired with a text label, never colour alone) --- */
+  --color-ahead: #2f6a4f;
+  --color-ahead-soft: #f2fbf6;
+  --color-ontrack: #305669;
+  --color-ontrack-soft: #f1f6f8;
+  --color-behind: #874e3b;
+  --color-behind-soft: #fbf3ef;
+  --color-danger: #a5242c;
+  --color-danger-soft: #fdf2f2;
+
+  /* --- Typography ----------------------------------------------------- */
+  --font-sans: var(--font-work-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-outfit), var(--font-work-sans), ui-sans-serif, sans-serif;
+
+  /* --- Elevation: sharp, minimal (Swiss) ------------------------------ */
+  --shadow-card: 0 1px 2px rgba(19, 34, 41, 0.05);
+  --shadow-raised: 0 2px 6px rgba(19, 34, 41, 0.07), 0 1px 2px rgba(19, 34, 41, 0.05);
+  --shadow-pop: 0 12px 32px rgba(19, 34, 41, 0.14);
+
+  --radius-card: 10px;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-line);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    color: var(--color-ink);
+    letter-spacing: -0.015em;
+    line-height: 1.2;
+  }
+
+  /* Visible focus for every keyboard user - never removed. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand-500);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+
+  /* Tabular figures keep dashboard numbers from jittering as they update. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar {
+    height: 8px;
+    width: 8px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: var(--color-line-strong);
+    border-radius: 999px;
+  }
+}
+
+/* Respect the OS motion preference: render final states, skip the motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+}
