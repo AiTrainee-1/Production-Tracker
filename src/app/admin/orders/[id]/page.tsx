@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Factory, Clock, Users } from "lucide-react";
+import { ArrowLeft, Factory, Clock, Target, Users } from "lucide-react";
 
 import {
   AssignLineForm,
@@ -31,7 +31,8 @@ import {
   fetchProfiles,
   fetchShiftTemplates,
 } from "@/lib/queries";
-import { formatDate, formatRange } from "@/lib/time";
+import { PRODUCTION_HOURS_PER_DAY } from "@/lib/schedule";
+import { formatDate } from "@/lib/time";
 import {
   ORDER_STATUS_LABEL,
   STAGES,
@@ -176,7 +177,7 @@ export default async function AdminOrderDetailPage({
                         <span className="inline-flex items-center gap-1">
                           <Clock className="size-3.5" aria-hidden />
                           {assignment.method === "hourly"
-                            ? `Hourly · ${formatRange(assignment.work_start, assignment.work_end)}`
+                            ? `Hourly · ${PRODUCTION_HOURS_PER_DAY} scheduled entries`
                             : `Shift-based · ${template?.name ?? "no shift set"}`}
                         </span>
                         <span className="inline-flex items-center gap-1">
@@ -185,9 +186,15 @@ export default async function AdminOrderDetailPage({
                             ? people.map((p) => p.full_name || p.username).join(", ")
                             : "No in-charge assigned"}
                         </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Target className="size-3.5" aria-hidden />
+                          {assignment.daily_target
+                            ? `${formatNumber(assignment.daily_target)} pcs/day · ${formatNumber(assignment.hourly_target ?? 0)} pcs/hour`
+                            : "No target set"}
+                        </span>
                         {assignment.target_quantity ? (
                           <span>
-                            Stage target: {formatNumber(assignment.target_quantity)} pcs
+                            Stage total: {formatNumber(assignment.target_quantity)} pcs
                           </span>
                         ) : null}
                       </div>

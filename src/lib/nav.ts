@@ -34,7 +34,6 @@ export const MD_NAV: NavItem[] = [
 
 export const LINE_NAV: NavItem[] = [
   { href: "/line", label: "My Lines", icon: "lines", exact: true },
-  { href: "/line/shifts", label: "Shift Timings", icon: "shifts" },
 ];
 
 export const ALL_NAVS = { ADMIN_NAV, MD_NAV, LINE_NAV };

@@ -4,8 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Gauge, Package, Target, TrendingUp } from "lucide-react";
 
 import { LiveRefresh } from "@/app/md/md-controls";
-import { NextSlotCard, SlotList } from "@/app/line/[assignmentId]/entry-panel";
-import { PlanningForm } from "@/app/line/[assignmentId]/planning-form";
+import { OpenSlotCard, SlotList } from "@/app/line/[assignmentId]/entry-panel";
 import { KpiCard } from "@/components/kpi-card";
 import { OrderThumb } from "@/components/order-thumb";
 import { STAGE_ICON } from "@/components/stage-tabs";
@@ -15,7 +14,7 @@ import { requireRole } from "@/lib/auth";
 import { formatNumber, formatSigned, percent } from "@/lib/metrics";
 import { loadAssignmentDay } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
-import { factoryNow, formatDate, formatRange } from "@/lib/time";
+import { factoryNow, formatClock, formatDate } from "@/lib/time";
 import { STAGE_LABEL } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -55,15 +54,15 @@ export default async function LineAssignmentPage({
   }
 
   const { assignment, performance } = day;
-  const { metrics, plan } = performance;
+  const { metrics } = performance;
   const order = assignment.order;
   const StageIcon = STAGE_ICON[assignment.stage];
-  const unit = assignment.method === "hourly" ? "hour" : "shift";
   const now = factoryNow();
 
-  const nextSlot = metrics.nextOpenSlot;
-  const openNow = nextSlot && nextSlot.state !== "upcoming" ? nextSlot : null;
-  const hasPlan = metrics.plannedTotal > 0;
+  const hasTarget = metrics.plannedTotal > 0;
+  const hourTarget =
+    assignment.hourly_target ??
+    (metrics.totalSlots > 0 ? Math.round(metrics.plannedTotal / metrics.totalSlots) : 0);
 
   return (
     <div className="space-y-4">
@@ -94,7 +93,7 @@ export default async function LineAssignmentPage({
                 {STAGE_LABEL[assignment.stage]}
               </Badge>
               <Badge tone={assignment.method === "hourly" ? "brand" : "sage"}>
-                {assignment.method === "hourly" ? "Hourly input" : "Shift input"}
+                {assignment.method === "hourly" ? "Hourly entry" : "Shift entry"}
               </Badge>
             </p>
             <p className="mt-0.5 truncate text-sm text-ink-soft">
@@ -103,8 +102,7 @@ export default async function LineAssignmentPage({
               {order?.style ? ` · ${order.style}` : ""}
             </p>
             <p className="mt-1 text-xs text-ink-muted">
-              {formatDate(day.date)} · working{" "}
-              {formatRange(assignment.work_start, assignment.work_end)} · now {now.clock}
+              {formatDate(day.date)} · now {now.clock}
             </p>
           </div>
           <StatusPill status={metrics.status} />
@@ -119,7 +117,7 @@ export default async function LineAssignmentPage({
           unit="pcs"
           icon={Target}
           accent="brand"
-          hint={`${metrics.totalSlots} ${unit}s planned`}
+          hint={`${formatNumber(hourTarget)} pcs per hour · set by admin`}
         />
         <KpiCard
           label="Produced"
@@ -129,7 +127,7 @@ export default async function LineAssignmentPage({
           accent={metrics.status === "behind" ? "behind" : "ahead"}
           progress={metrics.achievement}
           progressTone={metrics.status === "behind" ? "behind" : "ahead"}
-          hint={`${metrics.filledSlots} of ${metrics.totalSlots} ${unit}s recorded`}
+          hint={`${metrics.filledSlots} of ${metrics.totalSlots} entries recorded`}
         />
         <KpiCard
           label="Against plan"
@@ -145,56 +143,45 @@ export default async function LineAssignmentPage({
           unit="pcs"
           icon={TrendingUp}
           accent="neutral"
-          hint={hasPlan ? `${percent(metrics.achievement)} of target so far` : "Set a plan first"}
+          hint={
+            hasTarget
+              ? `${percent(metrics.achievement)} of target so far`
+              : "Waiting on an admin target"
+          }
         />
       </div>
 
-      {!hasPlan && (
-        <Alert tone="warning" title="Set today's plan first">
-          Enter the day target below. Without a plan the MD dashboard cannot show
-          whether this line is running at a profit or a loss.
+      {!hasTarget && (
+        <Alert tone="warning" title="No target set for this line">
+          An administrator sets the day and hour targets on the order. Until
+          then your entries are recorded but there is nothing to measure them
+          against.
         </Alert>
       )}
 
-      {/* --------------------------------------------------- entry focus */}
-      {hasPlan &&
-        (openNow ? (
-          <NextSlotCard
-            assignmentId={assignment.id}
-            date={day.date}
-            slot={openNow}
-            unit={unit}
-          />
-        ) : nextSlot ? (
-          <Alert tone="info" title={`Next ${unit}: ${nextSlot.label}`}>
-            Opens at {formatRange(nextSlot.start, nextSlot.end).split(" – ")[0]}. Target{" "}
-            {formatNumber(nextSlot.target)} pieces.
-          </Alert>
-        ) : (
-          <Alert tone="success" title="Every slot recorded">
-            {formatNumber(metrics.actualTotal)} pieces logged against a target of{" "}
-            {formatNumber(metrics.plannedTotal)}.{" "}
-            <CheckCircle2 className="inline size-4 align-text-bottom" aria-hidden />
-          </Alert>
-        ))}
-
-      {/* -------------------------------------------------- slots + plan */}
-      {metrics.slots.length > 0 && (
-        <SlotList
+      {/* --------------------------------------------------- entry point */}
+      {metrics.openSlot ? (
+        <OpenSlotCard
           assignmentId={assignment.id}
           date={day.date}
-          slots={metrics.slots}
-          unit={unit}
+          slot={metrics.openSlot}
         />
+      ) : metrics.nextSlot ? (
+        <Alert tone="info" title={`Next entry at ${formatClock(metrics.nextSlot.end)}`}>
+          {metrics.nextSlot.label} covers {formatClock(metrics.nextSlot.start)} to{" "}
+          {formatClock(metrics.nextSlot.end)}, target{" "}
+          {formatNumber(metrics.nextSlot.target)} pieces. The form opens at{" "}
+          {formatClock(metrics.nextSlot.end)}.
+        </Alert>
+      ) : (
+        <Alert tone="success" title="All entries recorded for today">
+          {formatNumber(metrics.actualTotal)} pieces against a target of{" "}
+          {formatNumber(metrics.plannedTotal)}.{" "}
+          <CheckCircle2 className="inline size-4 align-text-bottom" aria-hidden />
+        </Alert>
       )}
 
-      <PlanningForm
-        assignmentId={assignment.id}
-        date={day.date}
-        method={assignment.method}
-        slots={metrics.slots}
-        plan={plan}
-      />
+      <SlotList slots={metrics.slots} />
     </div>
   );
 }

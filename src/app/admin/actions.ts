@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { dayFromHourly, hourlyFromDay } from "@/lib/schedule";
 import type { InputMethod, ProductionStage, UserRole } from "@/lib/types";
 import {
   authEmailForUsername,
@@ -155,6 +156,26 @@ export async function deleteOrder(formData: FormData) {
   redirect("/admin/orders");
 }
 
+
+/**
+ * Day and hour targets describe the same number from two angles, so keep them
+ * consistent: whichever the admin filled in derives the other. The hour target
+ * wins when both are given, because that is what each entry slot is measured
+ * against.
+ */
+function resolveTargets(formData: FormData) {
+  const daily = num(formData, "daily_target");
+  const hourly = num(formData, "hourly_target");
+
+  if (hourly && hourly > 0) {
+    return { hourly_target: Math.round(hourly), daily_target: dayFromHourly(hourly) };
+  }
+  if (daily && daily > 0) {
+    return { daily_target: Math.round(daily), hourly_target: hourlyFromDay(daily) };
+  }
+  return { daily_target: null, hourly_target: null };
+}
+
 /* ------------------------------------------------------------- Assignments */
 
 export async function createAssignment(
@@ -185,9 +206,8 @@ export async function createAssignment(
     stage: (str(formData, "stage") || "production") as ProductionStage,
     method,
     shift_template_id: method === "shift" ? shiftTemplateId : null,
-    work_start: str(formData, "work_start") || "08:30",
-    work_end: str(formData, "work_end") || "20:00",
     target_quantity: num(formData, "target_quantity"),
+    ...resolveTargets(formData),
   });
 
   if (error) {
@@ -230,10 +250,9 @@ export async function updateAssignment(
     .update({
       method,
       shift_template_id: method === "shift" ? shiftTemplateId : null,
-      work_start: str(formData, "work_start") || "08:30",
-      work_end: str(formData, "work_end") || "20:00",
       target_quantity: num(formData, "target_quantity"),
       is_active: formData.get("is_active") === "on",
+      ...resolveTargets(formData),
     })
     .eq("id", str(formData, "id"));
 

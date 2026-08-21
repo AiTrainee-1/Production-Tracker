@@ -106,6 +106,10 @@ create table if not exists public.order_assignments (
   work_start        time not null default '08:30',
   work_end          time not null default '20:00',
   target_quantity   integer,
+  -- Admin-owned targets. Single source of truth for the in-charge's entry
+  -- screen and for every MD calculation.
+  daily_target      integer check (daily_target is null or daily_target >= 0),
+  hourly_target     integer check (hourly_target is null or hourly_target >= 0),
   is_active         boolean not null default true,
   created_at        timestamptz not null default now(),
   unique (order_id, line_id, stage)
@@ -358,13 +362,23 @@ create policy plan_slots_write on public.plan_slots for all to authenticated
   );
 
 -- production_entries --------------------------------------------------
+-- An entry is final once recorded: in-charges insert, only admins amend.
 drop policy if exists production_entries_read on public.production_entries;
 create policy production_entries_read on public.production_entries for select to authenticated using (true);
 
 drop policy if exists production_entries_write on public.production_entries;
-create policy production_entries_write on public.production_entries for all to authenticated
-  using (public.is_admin() or public.runs_assignment(assignment_id))
+
+drop policy if exists production_entries_insert on public.production_entries;
+create policy production_entries_insert on public.production_entries for insert to authenticated
   with check (public.is_admin() or public.runs_assignment(assignment_id));
+
+drop policy if exists production_entries_update on public.production_entries;
+create policy production_entries_update on public.production_entries for update to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists production_entries_delete on public.production_entries;
+create policy production_entries_delete on public.production_entries for delete to authenticated
+  using (public.is_admin());
 
 -- ---------------------------------------------------------------------
 -- 7. Storage bucket for order images

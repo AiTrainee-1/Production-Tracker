@@ -107,11 +107,13 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  /* No colour here on purpose: headings inherit, so a heading inside a dark
+     panel picks up that panel's text colour instead of forcing ink on ink. */
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-display);
-    color: var(--color-ink);
     letter-spacing: -0.015em;
     line-height: 1.2;
+    text-wrap: balance;
   }
 
   /* Visible focus for every keyboard user - never removed. */
@@ -156,6 +158,155 @@
   .scrollbar-thin::-webkit-scrollbar-thumb {
     background-color: var(--color-line-strong);
     border-radius: 999px;
+  }
+}
+
+/* =====================================================================
+   UK Textiles loader
+   A sweeping progress bar that throws sparks off its leading edge, with
+   the wordmark below lit by the same travelling highlight. Built from the
+   supplied loader concept, recoloured to the brand ramp plus the logo blue.
+   ===================================================================== */
+
+@layer components {
+  .ukt {
+    --ukt-track: color-mix(in srgb, var(--color-brand-500) 14%, transparent);
+    --ukt-sweep: linear-gradient(
+      90deg,
+      var(--color-brand-600) 0%,
+      #4fb3f6 42%,
+      var(--color-sage-300) 72%,
+      var(--color-mint-200) 100%
+    );
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.85rem;
+    width: 100%;
+    max-width: var(--ukt-width, 240px);
+  }
+
+  .ukt__track {
+    position: relative;
+    width: 100%;
+    height: var(--ukt-bar, 5px);
+    border-radius: 999px;
+    background: var(--ukt-track);
+    overflow: visible;
+  }
+
+  /* The filling bar. */
+  .ukt__bar {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 0;
+    border-radius: 999px;
+    background: var(--ukt-sweep);
+    background-size: var(--ukt-span, 240px) 100%;
+    background-repeat: no-repeat;
+    box-shadow: 0 0 12px color-mix(in srgb, #4fb3f6 55%, transparent);
+    animation: ukt-fill 1.9s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  }
+
+  /* Two sparks thrown backwards off the leading edge. */
+  .ukt__bar::before,
+  .ukt__bar::after {
+    content: "";
+    position: absolute;
+    right: -1px;
+    width: 12px;
+    height: 1.5px;
+    border-radius: 999px;
+    background: #4fb3f6;
+    opacity: 0;
+    animation: ukt-spark-up 0.62s linear infinite;
+  }
+
+  .ukt__bar::after {
+    background: var(--color-mint-300);
+    animation-name: ukt-spark-down;
+    animation-duration: 0.78s;
+  }
+
+  /* Wordmark, lit by the same gradient travelling left to right. */
+  .ukt__word {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--ukt-word, 0.8125rem);
+    font-weight: 600;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    white-space: nowrap;
+
+    background: var(--ukt-sweep);
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: ukt-shimmer 1.9s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  }
+
+  /* Centred in a card or a page region. */
+  .ukt-region {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.25rem;
+    padding: 2.5rem 1rem;
+    min-height: var(--ukt-min, 180px);
+  }
+
+  /* Dimmed sheet over content that is being replaced. */
+  .ukt-veil {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--color-canvas) 72%, transparent);
+    backdrop-filter: blur(1.5px);
+  }
+}
+
+@keyframes ukt-fill {
+  0%   { width: 0; }
+  92%  { width: 100%; }
+  100% { width: 100%; opacity: 0.15; }
+}
+
+@keyframes ukt-shimmer {
+  0%   { background-position: 120% 0; }
+  100% { background-position: -60% 0; }
+}
+
+@keyframes ukt-spark-up {
+  0%   { transform: rotate(-38deg) translateX(0); opacity: 0.85; }
+  100% { transform: rotate(-38deg) translateX(-34px); opacity: 0; }
+}
+
+@keyframes ukt-spark-down {
+  0%   { transform: rotate(38deg) translateX(0); opacity: 0.7; }
+  100% { transform: rotate(38deg) translateX(-30px); opacity: 0; }
+}
+
+/* Reduced motion: hold the finished state rather than animating. */
+@media (prefers-reduced-motion: reduce) {
+  .ukt__bar {
+    width: 100%;
+    animation: none;
+  }
+  .ukt__bar::before,
+  .ukt__bar::after {
+    display: none;
+  }
+  .ukt__word {
+    animation: none;
+    background-position: 40% 0;
   }
 }
 

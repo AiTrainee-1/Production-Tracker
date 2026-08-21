@@ -17,7 +17,7 @@ import {
 import { requireRole } from "@/lib/auth";
 import { formatNumber, formatSigned, percent } from "@/lib/metrics";
 import { loadInchargeBoard } from "@/lib/queries";
-import { factoryNow, formatDate, formatRange } from "@/lib/time";
+import { factoryNow, formatClock, formatDate } from "@/lib/time";
 import { STAGE_LABEL } from "@/lib/types";
 
 export const metadata: Metadata = { title: "My lines" };
@@ -32,7 +32,7 @@ export default async function LineHomePage() {
     <div className="space-y-5">
       <PageHead
         title="My lines"
-        description={`Today is ${formatDate(now.date)} · ${now.clock}. Plan the day, then record output as each slot closes.`}
+        description={`Today is ${formatDate(now.date)} · ${now.clock}. Record output at each scheduled entry time.`}
       />
 
       {board.length === 0 ? (
@@ -45,10 +45,11 @@ export default async function LineHomePage() {
         </Card>
       ) : (
         <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-          {board.map(({ assignment, line, metrics, plan }) => {
+          {board.map(({ assignment, line, metrics }) => {
             const StageIcon = STAGE_ICON[assignment.stage];
             const order = assignment.order;
-            const next = metrics.nextOpenSlot;
+            const open = metrics.openSlot;
+            const next = metrics.nextSlot;
 
             return (
               <Card
@@ -80,9 +81,9 @@ export default async function LineHomePage() {
                     </div>
                   </div>
 
-                  {!plan || metrics.plannedTotal === 0 ? (
+                  {metrics.plannedTotal === 0 ? (
                     <Alert tone="warning" className="mt-3">
-                      No plan set for today.
+                      No target set by the administrator yet.
                     </Alert>
                   ) : (
                     <>
@@ -115,21 +116,24 @@ export default async function LineHomePage() {
                     <p className="text-[11px] font-semibold tracking-wide text-ink-muted uppercase">
                       Next entry
                     </p>
-                    {next ? (
+                    {open ? (
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm font-medium text-ink">
+                        <Clock className="size-4 text-clay-600" aria-hidden />
+                        {open.label} — due now
+                        {open.overdue && <Badge tone="clay">Overdue</Badge>}
+                      </p>
+                    ) : next ? (
                       <p className="mt-0.5 flex items-center gap-1.5 text-sm font-medium text-ink">
                         <Clock className="size-4 text-brand-400" aria-hidden />
-                        {next.label}
-                        {next.state === "pending" && (
-                          <Badge tone="clay">Overdue</Badge>
-                        )}
+                        {next.label} at {formatClock(next.end)}
                       </p>
                     ) : (
                       <p className="mt-0.5 text-sm font-medium text-mint-700">
-                        All slots recorded for today.
+                        All entries recorded for today.
                       </p>
                     )}
                     <p className="mt-1 text-xs text-ink-muted">
-                      Working window {formatRange(assignment.work_start, assignment.work_end)}
+                      {metrics.filledSlots} of {metrics.totalSlots} entries recorded
                     </p>
                   </div>
 

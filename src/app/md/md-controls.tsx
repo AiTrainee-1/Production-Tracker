@@ -5,25 +5,36 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 
 import { Label, Select } from "@/components/ui/primitives";
+import { Loader } from "@/components/ui/loader";
 import { shiftDate } from "@/lib/time";
 import type { Order } from "@/lib/types";
 
+/**
+ * Changing order, stage or date refetches the whole board on the server.
+ * `useTransition` keeps the current numbers on screen and reports pending, so
+ * we can show the loader instead of the page going blank.
+ */
 function useParamSetter() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [pending, startTransition] = React.useTransition();
 
-  return React.useCallback(
+  const setParam = React.useCallback(
     (patch: Record<string, string | null>) => {
       const next = new URLSearchParams(searchParams.toString());
       for (const [key, value] of Object.entries(patch)) {
         if (value === null || value === "") next.delete(key);
         else next.set(key, value);
       }
-      router.push(`${pathname}?${next.toString()}`, { scroll: false });
+      startTransition(() => {
+        router.push(`${pathname}?${next.toString()}`, { scroll: false });
+      });
     },
     [router, pathname, searchParams],
   );
+
+  return { setParam, pending };
 }
 
 export function OrderPicker({
@@ -33,14 +44,22 @@ export function OrderPicker({
   orders: Order[];
   selectedId: string;
 }) {
-  const setParam = useParamSetter();
+  const { setParam, pending } = useParamSetter();
 
   return (
     <div className="min-w-0 flex-1 sm:max-w-sm">
-      <Label htmlFor="md-order">Order</Label>
+      <Label htmlFor="md-order">
+        Order
+        {pending && (
+          <span className="ml-2 inline-flex align-middle">
+            <Loader size="sm" showWord={false} label="Loading order" />
+          </span>
+        )}
+      </Label>
       <Select
         id="md-order"
         value={selectedId}
+        disabled={pending}
         onChange={(e) => setParam({ order: e.target.value })}
       >
         {orders.map((order) => (
@@ -60,7 +79,7 @@ export function DatePicker({
   date: string;
   today: string;
 }) {
-  const setParam = useParamSetter();
+  const { setParam, pending } = useParamSetter();
 
   return (
     <div className="min-w-0">
@@ -69,8 +88,9 @@ export function DatePicker({
         <button
           type="button"
           aria-label="Previous day"
+          disabled={pending}
           onClick={() => setParam({ date: shiftDate(date, -1) })}
-          className="flex size-11 shrink-0 items-center justify-center rounded-md border border-line-strong bg-surface text-ink-soft transition-colors hover:border-brand-300 hover:bg-brand-50"
+          className="flex size-11 shrink-0 items-center justify-center rounded-md border border-line-strong bg-surface text-ink-soft transition-colors hover:border-brand-300 hover:bg-brand-50 disabled:opacity-40"
         >
           <ChevronLeft className="size-4" aria-hidden />
         </button>
@@ -85,6 +105,7 @@ export function DatePicker({
             type="date"
             value={date}
             max={today}
+            disabled={pending}
             onChange={(e) => setParam({ date: e.target.value || null })}
             className="h-11 w-full rounded-md border border-line-strong bg-surface pr-2 pl-9 text-sm text-ink transition-colors hover:border-brand-300 focus:border-brand-500 focus:outline-none"
           />
@@ -93,7 +114,7 @@ export function DatePicker({
         <button
           type="button"
           aria-label="Next day"
-          disabled={date >= today}
+          disabled={pending || date >= today}
           onClick={() => setParam({ date: shiftDate(date, 1) })}
           className="flex size-11 shrink-0 items-center justify-center rounded-md border border-line-strong bg-surface text-ink-soft transition-colors hover:border-brand-300 hover:bg-brand-50 disabled:opacity-40 disabled:hover:border-line-strong disabled:hover:bg-surface"
         >

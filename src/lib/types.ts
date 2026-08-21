@@ -111,6 +111,10 @@ export type OrderAssignment = {
   work_start: string;
   work_end: string;
   target_quantity: number | null;
+  /** Admin-set pieces for a full day on this line. */
+  daily_target: number | null;
+  /** Admin-set pieces per scheduled production hour. */
+  hourly_target: number | null;
   is_active: boolean;
   created_at: string;
 };

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Save, Trash2 } from "lucide-react";
+import { Plus, Save, Target, Trash2 } from "lucide-react";
 
 import {
   createAssignment,
@@ -11,7 +11,14 @@ import {
 import { ActionForm, ConfirmButton, FormStatus } from "@/components/ui/action-form";
 import { Checkbox, Field, Input, Label, Select, SubmitButton } from "@/components/ui/primitives";
 import { Alert, Badge, Card, CardBody, CardHeader } from "@/components/ui/surface";
-import { formatRange } from "@/lib/time";
+import { formatNumber } from "@/lib/metrics";
+import {
+  ENTRY_TIMES,
+  PRODUCTION_HOURS_PER_DAY,
+  dayFromHourly,
+  hourlyFromDay,
+} from "@/lib/schedule";
+import { formatClock, formatRange } from "@/lib/time";
 import type {
   InputMethod,
   OrderAssignment,
@@ -24,22 +31,114 @@ import type {
 
 type TemplateWithSlots = ShiftTemplate & { slots: ShiftSlot[] };
 
-/** Hourly vs shift picker plus the fields that depend on the choice. */
+/**
+ * Order Target — the single source of truth. Whatever is set here is what the
+ * line in-charge sees on their entry screen and what the MD dashboard measures
+ * against. The two figures are two views of one number, so editing either
+ * updates the other.
+ */
+function OrderTargetFields({
+  idPrefix,
+  slotCount,
+  defaultDaily,
+  defaultHourly,
+}: {
+  idPrefix: string;
+  slotCount: number;
+  defaultDaily?: number | null;
+  defaultHourly?: number | null;
+}) {
+  const initialHourly =
+    defaultHourly ?? (defaultDaily ? Math.round(defaultDaily / slotCount) : null);
+  const initialDaily = defaultDaily ?? (defaultHourly ? defaultHourly * slotCount : null);
+
+  const [hourly, setHourly] = React.useState(
+    initialHourly ? String(initialHourly) : "",
+  );
+  const [daily, setDaily] = React.useState(initialDaily ? String(initialDaily) : "");
+
+  function onDaily(raw: string) {
+    setDaily(raw);
+    const value = Number(raw);
+    setHourly(
+      raw === "" || !Number.isFinite(value) ? "" : String(hourlyFromDay(value)),
+    );
+  }
+
+  function onHourly(raw: string) {
+    setHourly(raw);
+    const value = Number(raw);
+    setDaily(
+      raw === "" || !Number.isFinite(value) ? "" : String(dayFromHourly(value)),
+    );
+  }
+
+  return (
+    <fieldset className="sm:col-span-2">
+      <legend className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <Target className="size-4 text-brand-400" aria-hidden />
+        Order target for this line
+      </legend>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          label="One day target (pieces)"
+          htmlFor={`${idPrefix}-daily_target`}
+          hint={`Across all ${slotCount} production hours.`}
+        >
+          <Input
+            id={`${idPrefix}-daily_target`}
+            name="daily_target"
+            type="number"
+            min={0}
+            step={1}
+            inputMode="numeric"
+            value={daily}
+            onChange={(e) => onDaily(e.target.value)}
+            placeholder="e.g. 800"
+          />
+        </Field>
+
+        <Field
+          label="One hour target (pieces)"
+          htmlFor={`${idPrefix}-hourly_target`}
+          hint="What each scheduled entry is measured against."
+        >
+          <Input
+            id={`${idPrefix}-hourly_target`}
+            name="hourly_target"
+            type="number"
+            min={0}
+            step={1}
+            inputMode="numeric"
+            value={hourly}
+            onChange={(e) => onHourly(e.target.value)}
+            placeholder="e.g. 80"
+          />
+        </Field>
+      </div>
+
+      <p className="mt-2 text-xs text-ink-muted">
+        {hourly && daily
+          ? `${formatNumber(Number(hourly))} pieces per hour × ${slotCount} hours = ${formatNumber(Number(daily))} pieces per day.`
+          : `Fill in either figure — the other is worked out from ${slotCount} production hours a day.`}
+      </p>
+    </fieldset>
+  );
+}
+
+/** Hourly vs shift, plus whatever that choice depends on. */
 function MethodFields({
   idPrefix,
   templates,
   defaultMethod = "hourly",
   defaultTemplateId,
-  defaultStart = "08:30",
-  defaultEnd = "20:00",
   error,
 }: {
   idPrefix: string;
   templates: TemplateWithSlots[];
   defaultMethod?: InputMethod;
   defaultTemplateId?: string | null;
-  defaultStart?: string;
-  defaultEnd?: string;
   error?: string;
 }) {
   const [method, setMethod] = React.useState<InputMethod>(defaultMethod);
@@ -56,20 +155,18 @@ function MethodFields({
           Production input method
         </legend>
         <div className="grid gap-2 sm:grid-cols-2">
-          {(
-            [
-              {
-                value: "hourly" as const,
-                title: "Hourly",
-                body: "The in-charge enters output at the end of every hour.",
-              },
-              {
-                value: "shift" as const,
-                title: "Shift-based",
-                body: "Output is entered once per configured shift.",
-              },
-            ]
-          ).map((option) => (
+          {[
+            {
+              value: "hourly" as const,
+              title: "Hourly",
+              body: `Output entered at the ${PRODUCTION_HOURS_PER_DAY} scheduled times.`,
+            },
+            {
+              value: "shift" as const,
+              title: "Shift-based",
+              body: "Output entered once per configured shift.",
+            },
+          ].map((option) => (
             <label
               key={option.value}
               className={`flex cursor-pointer gap-2.5 rounded-md border p-3 transition-colors duration-200 ${
@@ -102,7 +199,7 @@ function MethodFields({
             htmlFor={`${idPrefix}-shift_template_id`}
             required
             error={error}
-            hint="Edit or add sets under Shift Timings — timings are fully customisable."
+            hint="Edit or add sets under Shift Timings."
           >
             <Select
               id={`${idPrefix}-shift_template_id`}
@@ -130,25 +227,22 @@ function MethodFields({
           )}
         </div>
       ) : (
-        <>
+        <div className="sm:col-span-2">
           <input type="hidden" name="shift_template_id" value="" />
-          <Field label="Day starts" htmlFor={`${idPrefix}-work_start`}>
-            <Input
-              id={`${idPrefix}-work_start`}
-              name="work_start"
-              type="time"
-              defaultValue={defaultStart}
-            />
-          </Field>
-          <Field label="Day ends" htmlFor={`${idPrefix}-work_end`}>
-            <Input
-              id={`${idPrefix}-work_end`}
-              name="work_end"
-              type="time"
-              defaultValue={defaultEnd}
-            />
-          </Field>
-        </>
+          <Label>Scheduled entry times</Label>
+          <div className="flex flex-wrap gap-1.5">
+            {ENTRY_TIMES.map((time) => (
+              <Badge key={time} tone="brand">
+                {formatClock(time)}
+              </Badge>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-ink-muted">
+            {PRODUCTION_HOURS_PER_DAY} production hours between 8:30 AM and 8:00 PM;
+            the gaps between these times are breaks. The in-charge can only
+            record output at these times.
+          </p>
+        </div>
       )}
     </>
   );
@@ -177,7 +271,7 @@ export function AssignLineForm({
     <Card>
       <CardHeader
         title="Assign a production line"
-        description="Choose the line, how output will be entered, and who runs it."
+        description="Choose the line, who runs it, how output is entered, and the target."
         icon={Plus}
       />
       <CardBody>
@@ -215,7 +309,7 @@ export function AssignLineForm({
                   <Field
                     label="Line in-charge"
                     htmlFor="incharge_id"
-                    hint="Optional. Adds them to the line so they can plan and enter output."
+                    hint="Optional. Adds them to the line so they can record output."
                   >
                     <Select id="incharge_id" name="incharge_id" defaultValue="">
                       <option value="">Keep current in-charges</option>
@@ -233,10 +327,15 @@ export function AssignLineForm({
                     error={state.fieldErrors?.shift_template_id}
                   />
 
+                  <OrderTargetFields
+                    idPrefix="new"
+                    slotCount={PRODUCTION_HOURS_PER_DAY}
+                  />
+
                   <Field
-                    label="Stage target for this line"
+                    label="Total pieces for this stage"
                     htmlFor="target_quantity"
-                    hint="Optional. Total pieces this line should finish for the order."
+                    hint="Optional. The whole run on this line, not a daily figure."
                   >
                     <Input
                       id="target_quantity"
@@ -274,6 +373,12 @@ export function EditAssignmentForm({
   line: ProductionLine;
   templates: TemplateWithSlots[];
 }) {
+  const slotCount =
+    assignment.method === "shift"
+      ? (templates.find((t) => t.id === assignment.shift_template_id)?.slots.length ??
+        PRODUCTION_HOURS_PER_DAY)
+      : PRODUCTION_HOURS_PER_DAY;
+
   return (
     <ActionForm action={updateAssignment}>
       {(state) => (
@@ -287,11 +392,16 @@ export function EditAssignmentForm({
               templates={templates}
               defaultMethod={assignment.method}
               defaultTemplateId={assignment.shift_template_id}
-              defaultStart={assignment.work_start.slice(0, 5)}
-              defaultEnd={assignment.work_end.slice(0, 5)}
             />
 
-            <Field label="Stage target for this line" htmlFor={`${assignment.id}-target`}>
+            <OrderTargetFields
+              idPrefix={assignment.id}
+              slotCount={slotCount}
+              defaultDaily={assignment.daily_target}
+              defaultHourly={assignment.hourly_target}
+            />
+
+            <Field label="Total pieces for this stage" htmlFor={`${assignment.id}-target`}>
               <Input
                 id={`${assignment.id}-target`}
                 name="target_quantity"
@@ -322,12 +432,10 @@ export function EditAssignmentForm({
             <span className="text-xs text-ink-muted">
               Line {line.code} · {line.name}
             </span>
-            <div className="flex gap-2">
-              <SubmitButton size="sm" variant="secondary" pendingLabel="Saving…">
-                <Save className="size-4" aria-hidden />
-                Save changes
-              </SubmitButton>
-            </div>
+            <SubmitButton size="sm" variant="secondary" pendingLabel="Saving…">
+              <Save className="size-4" aria-hidden />
+              Save changes
+            </SubmitButton>
           </div>
         </>
       )}
@@ -346,7 +454,7 @@ export function RemoveAssignmentButton({
     <form action={deleteAssignment}>
       <input type="hidden" name="id" value={assignmentId} />
       <ConfirmButton
-        confirm={`Remove line ${lineCode} from this stage? Planning and entries recorded for it will be deleted.`}
+        confirm={`Remove line ${lineCode} from this stage? Recorded output for it will be deleted.`}
         className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-clay-700 transition-colors hover:bg-clay-50"
       >
         <Trash2 className="size-4" aria-hidden />

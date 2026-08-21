@@ -1,28 +1,39 @@
-import { toMinutes, toTimeString } from "./time.ts";
-import type {
-  DailyPlan,
-  OrderAssignment,
-  PlanSlot,
-  ProductionEntry,
-  ShiftSlot,
-} from "@/lib/types";
+import {
+  PRODUCTION_SLOTS,
+  splitDayTarget,
+  type ProductionSlot,
+} from "./schedule.ts";
+import { toMinutes } from "./time.ts";
+import type { OrderAssignment, ProductionEntry, ShiftSlot } from "@/lib/types";
 
-export type SlotState = "filled" | "active" | "pending" | "upcoming";
+/**
+ * A slot is a one-shot capture point. Output is recorded once, at the slot's
+ * scheduled entry time, and is final afterwards.
+ *  - `upcoming` — the entry time has not arrived yet
+ *  - `open`     — the entry time has passed and nothing is recorded
+ *  - `filled`   — recorded and final
+ */
+export type SlotState = "filled" | "open" | "upcoming";
 
 export type Slot = {
-  /** Stable key = slot start time, e.g. "08:30" */
+  /** Stable key = slot start time */
   key: string;
   label: string;
   start: string;
+  /** The scheduled entry time. */
   end: string;
+  /** Wall-clock span, used to prorate progress inside a running slot. */
   durationMin: number;
+  /** Production minutes this slot represents, breaks excluded. */
+  workMinutes: number;
   target: number;
-  /** null when the in-charge has not entered this slot yet */
   actual: number | null;
   rejected: number;
   remarks: string | null;
   state: SlotState;
-  /** Planned output that should exist by "now", prorated inside a live slot */
+  /** Open well past its entry time. */
+  overdue: boolean;
+  /** Planned output that should exist by "now", prorated inside a live slot. */
   plannedToNow: number;
 };
 
@@ -33,37 +44,37 @@ export type StageMetrics = {
   plannedTotal: number;
   actualTotal: number;
   rejectedTotal: number;
-  /** How much should have been produced by now */
   plannedToNow: number;
-  /** actualTotal - plannedToNow. Positive = gaining, negative = losing */
   variance: number;
-  /** actualTotal / plannedTotal */
   achievement: number;
-  /** actualTotal / plannedToNow - the live pace */
   pace: number;
-  /** End-of-day forecast at the current run rate */
   projected: number;
   status: PerformanceStatus;
+  /** Production minutes worked so far, breaks excluded. */
   workedMinutes: number;
+  /** Production minutes in a full day. */
   totalMinutes: number;
   remainingMinutes: number;
   ratePerHour: number;
   filledSlots: number;
   totalSlots: number;
-  /** First slot still awaiting input - what the in-charge fills next */
-  nextOpenSlot: Slot | null;
+  /** The slot the in-charge should be filling now, if any. */
+  openSlot: Slot | null;
+  /** The next slot that has not opened yet. */
+  nextSlot: Slot | null;
 };
 
 export type MoneyImpact = {
   revenue: number;
   cost: number;
   net: number;
-  /** Value of the pieces gained/lost against plan */
   varianceValue: number;
 };
 
 const AHEAD_AT = 1.02;
 const ONTRACK_AT = 0.95;
+/** Minutes past the entry time before a missing entry is called out. */
+const OVERDUE_AFTER = 20;
 
 export const STATUS_LABEL: Record<PerformanceStatus, string> = {
   ahead: "Exceeding Target",
@@ -94,55 +105,47 @@ function elapsedInSlot(start: number, end: number, now: number): number {
 }
 
 /**
- * Build the ordered list of time buckets for an assignment.
- * Hourly  -> 60-minute buckets across the working window (last one may be short).
- * Shift   -> the configured shift template slots.
+ * The ordered capture points for an assignment.
+ * Hourly -> the factory's ten scheduled production hours.
+ * Shift  -> the configured shift template.
  */
 export function buildSlotFrames(
-  assignment: Pick<OrderAssignment, "method" | "work_start" | "work_end">,
+  assignment: Pick<OrderAssignment, "method">,
   shiftSlots: ShiftSlot[] = [],
-): Array<{ key: string; label: string; start: string; end: string }> {
+): ProductionSlot[] {
   if (assignment.method === "shift") {
     return [...shiftSlots]
-      .sort((a, b) => a.sort_order - b.sort_order || a.start_time.localeCompare(b.start_time))
-      .map((s) => ({
-        key: toTimeString(toMinutes(s.start_time)),
-        label: s.label,
-        start: toTimeString(toMinutes(s.start_time)),
-        end: toTimeString(toMinutes(s.end_time)),
-      }));
+      .sort(
+        (a, b) =>
+          a.sort_order - b.sort_order || a.start_time.localeCompare(b.start_time),
+      )
+      .map((s) => {
+        const start = s.start_time.slice(0, 5);
+        const end = s.end_time.slice(0, 5);
+        return {
+          key: start,
+          label: s.label,
+          start,
+          end,
+          // A shift carries no break model, so clock span is work span.
+          workMinutes: Math.max(1, toMinutes(end) - toMinutes(start)),
+        };
+      });
   }
 
-  const start = toMinutes(assignment.work_start);
-  const end = toMinutes(assignment.work_end);
-  const frames: Array<{ key: string; label: string; start: string; end: string }> = [];
-
-  for (let cursor = start; cursor < end; cursor += 60) {
-    const slotEnd = Math.min(cursor + 60, end);
-    if (slotEnd - cursor < 15) break; // ignore a sliver at the end of the day
-    const from = toTimeString(cursor);
-    const to = toTimeString(slotEnd);
-    frames.push({ key: from, label: `${from} – ${to}`, start: from, end: to });
-  }
-
-  return frames;
+  return PRODUCTION_SLOTS;
 }
 
-/** Spread a day target evenly over slots, putting the remainder on the last ones. */
-function distribute(total: number, count: number): number[] {
-  if (count <= 0) return [];
-  const base = Math.floor(total / count);
-  const remainder = total - base * count;
-  return Array.from({ length: count }, (_, i) =>
-    i >= count - remainder ? base + 1 : base,
-  );
-}
+export type AssignmentTargets = {
+  /** Pieces per production hour. Wins when set. */
+  hourly_target?: number | null;
+  /** Pieces per full day, split evenly when no hourly target is set. */
+  daily_target?: number | null;
+};
 
 export type BuildSlotsInput = {
-  assignment: Pick<OrderAssignment, "method" | "work_start" | "work_end">;
+  assignment: Pick<OrderAssignment, "method"> & AssignmentTargets;
   shiftSlots?: ShiftSlot[];
-  plan?: DailyPlan | null;
-  planSlots?: PlanSlot[];
   entries?: ProductionEntry[];
   nowMinutes: number;
 };
@@ -150,39 +153,30 @@ export type BuildSlotsInput = {
 export function buildSlots({
   assignment,
   shiftSlots = [],
-  plan = null,
-  planSlots = [],
   entries = [],
   nowMinutes,
 }: BuildSlotsInput): Slot[] {
   const frames = buildSlotFrames(assignment, shiftSlots);
-  const planByKey = new Map(planSlots.map((p) => [p.slot_key, p]));
   const entryByKey = new Map(entries.map((e) => [e.slot_key, e]));
 
-  const hasExplicitPlan = frames.some((f) => planByKey.has(f.key));
-  const fallback = plan?.per_slot_qty
-    ? frames.map(() => plan.per_slot_qty as number)
-    : distribute(plan?.target_qty ?? 0, frames.length);
+  const hourly = assignment.hourly_target ?? null;
+  const spread =
+    hourly && hourly > 0
+      ? frames.map(() => hourly)
+      : splitDayTarget(assignment.daily_target ?? 0, frames.length);
 
   return frames.map((frame, index) => {
     const startMin = toMinutes(frame.start);
     const endMin = toMinutes(frame.end);
     const durationMin = Math.max(1, endMin - startMin);
-
-    const target = hasExplicitPlan
-      ? (planByKey.get(frame.key)?.target_qty ?? 0)
-      : (fallback[index] ?? 0);
+    const target = spread[index] ?? 0;
 
     const entry = entryByKey.get(frame.key);
-    const actual = entry ? entry.qty : null;
-
-    let state: SlotState;
-    if (entry) state = "filled";
-    else if (nowMinutes >= endMin) state = "pending";
-    else if (nowMinutes >= startMin) state = "active";
-    else state = "upcoming";
-
     const elapsed = elapsedInSlot(startMin, endMin, nowMinutes);
+
+    // Entry opens only once the scheduled time has been reached.
+    const reached = nowMinutes >= endMin;
+    const state: SlotState = entry ? "filled" : reached ? "open" : "upcoming";
 
     return {
       key: frame.key,
@@ -190,11 +184,13 @@ export function buildSlots({
       start: frame.start,
       end: frame.end,
       durationMin,
+      workMinutes: frame.workMinutes,
       target,
-      actual,
+      actual: entry ? entry.qty : null,
       rejected: entry?.rejected_qty ?? 0,
       remarks: entry?.remarks ?? null,
       state,
+      overdue: state === "open" && nowMinutes >= endMin + OVERDUE_AFTER,
       plannedToNow: Math.round((target * elapsed) / durationMin),
     };
   });
@@ -214,15 +210,20 @@ export function computeMetrics(slots: Slot[], nowMinutes: number): StageMetrics 
     actualTotal += slot.actual ?? 0;
     rejectedTotal += slot.rejected;
     plannedToNow += slot.plannedToNow;
-    totalMinutes += slot.durationMin;
-    workedMinutes += elapsedInSlot(
+    totalMinutes += slot.workMinutes;
+
+    // Count production minutes, not clock minutes, so pieces/hour is real.
+    const elapsed = elapsedInSlot(
       toMinutes(slot.start),
       toMinutes(slot.end),
       nowMinutes,
     );
+    workedMinutes += (slot.workMinutes * elapsed) / slot.durationMin;
+
     if (slot.state === "filled") filledSlots += 1;
   }
 
+  workedMinutes = Math.round(workedMinutes);
   const remainingMinutes = Math.max(0, totalMinutes - workedMinutes);
   const ratePerMinute = workedMinutes > 0 ? actualTotal / workedMinutes : 0;
   const pace = plannedToNow > 0 ? actualTotal / plannedToNow : 0;
@@ -244,9 +245,8 @@ export function computeMetrics(slots: Slot[], nowMinutes: number): StageMetrics 
     ratePerHour: Math.round(ratePerMinute * 60),
     filledSlots,
     totalSlots: slots.length,
-    nextOpenSlot: slots.find((s) => s.state !== "filled" && s.state !== "upcoming")
-      ?? slots.find((s) => s.state !== "filled")
-      ?? null,
+    openSlot: slots.find((s) => s.state === "open") ?? null,
+    nextSlot: slots.find((s) => s.state === "upcoming") ?? null,
   };
 }
 
@@ -269,7 +269,8 @@ export function aggregateMetrics(list: StageMetrics[]): StageMetrics {
     ratePerHour: 0,
     filledSlots: 0,
     totalSlots: 0,
-    nextOpenSlot: null,
+    openSlot: null,
+    nextSlot: null,
   };
 
   if (list.length === 0) return empty;
@@ -298,10 +299,6 @@ export function aggregateMetrics(list: StageMetrics[]): StageMetrics {
   return sum;
 }
 
-/**
- * Combine each line's slots into a single day timeline so the MD sees one
- * planned-vs-actual curve for the whole stage.
- */
 export type TimelinePoint = {
   key: string;
   label: string;
@@ -313,8 +310,12 @@ export type TimelinePoint = {
   cumulativeActual: number | null;
 };
 
+/** One planned-vs-actual curve for a whole stage. */
 export function buildTimeline(metricsList: StageMetrics[]): TimelinePoint[] {
-  const merged = new Map<string, { label: string; start: string; end: string; target: number; actual: number | null }>();
+  const merged = new Map<
+    string,
+    { label: string; start: string; end: string; target: number; actual: number | null }
+  >();
 
   for (const metrics of metricsList) {
     for (const slot of metrics.slots) {

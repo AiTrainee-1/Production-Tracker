@@ -11,10 +11,8 @@ import {
 } from "@/lib/metrics";
 import { factoryNow, shiftDate } from "@/lib/time";
 import type {
-  DailyPlan,
   Order,
   OrderAssignment,
-  PlanSlot,
   ProductionEntry,
   ProductionLine,
   ProductionStage,
@@ -26,7 +24,6 @@ import type {
 export type LinePerformance = {
   assignment: AssignmentRow;
   line: ProductionLine;
-  plan: DailyPlan | null;
   metrics: StageMetrics;
   money: MoneyImpact | null;
 };
@@ -167,8 +164,6 @@ export async function fetchAssignment(id: string): Promise<AssignmentRow | null>
 /* --------------------------------------------------------- board builder */
 
 type DayContext = {
-  plans: Map<string, DailyPlan>;
-  planSlots: Map<string, PlanSlot[]>;
   entries: Map<string, ProductionEntry[]>;
   shiftSlots: Map<string, ShiftSlot[]>;
 };
@@ -188,14 +183,7 @@ async function loadDayContext(
     ),
   ];
 
-  const [plansRes, entriesRes, slotsRes] = await Promise.all([
-    ids.length
-      ? supabase
-          .from("daily_plans")
-          .select("*, slots:plan_slots(*)")
-          .in("assignment_id", ids)
-          .eq("plan_date", date)
-      : Promise.resolve({ data: [] as unknown[] }),
+  const [entriesRes, slotsRes] = await Promise.all([
     ids.length
       ? supabase
           .from("production_entries")
@@ -207,14 +195,6 @@ async function loadDayContext(
       ? supabase.from("shift_slots").select("*").in("template_id", templateIds)
       : Promise.resolve({ data: [] as unknown[] }),
   ]);
-
-  const plans = new Map<string, DailyPlan>();
-  const planSlots = new Map<string, PlanSlot[]>();
-  for (const row of (plansRes.data as Array<DailyPlan & { slots: PlanSlot[] }>) ?? []) {
-    const { slots, ...plan } = row;
-    plans.set(plan.assignment_id, plan);
-    planSlots.set(plan.assignment_id, slots ?? []);
-  }
 
   const entries = new Map<string, ProductionEntry[]>();
   for (const row of (entriesRes.data as ProductionEntry[]) ?? []) {
@@ -230,7 +210,7 @@ async function loadDayContext(
     shiftSlots.set(row.template_id, list);
   }
 
-  return { plans, planSlots, entries, shiftSlots };
+  return { entries, shiftSlots };
 }
 
 function buildLinePerformance(
@@ -239,13 +219,13 @@ function buildLinePerformance(
   nowMinutes: number,
   ratePerPiece: number | null,
 ): LinePerformance {
+  // Targets come straight off the assignment - what the admin set is what
+  // the in-charge sees and what the MD is measured against.
   const slots = buildSlots({
     assignment,
     shiftSlots: assignment.shift_template_id
       ? (ctx.shiftSlots.get(assignment.shift_template_id) ?? [])
       : [],
-    plan: ctx.plans.get(assignment.id) ?? null,
-    planSlots: ctx.planSlots.get(assignment.id) ?? [],
     entries: ctx.entries.get(assignment.id) ?? [],
     nowMinutes,
   });
@@ -255,7 +235,6 @@ function buildLinePerformance(
   return {
     assignment,
     line: assignment.line,
-    plan: ctx.plans.get(assignment.id) ?? null,
     metrics,
     money: computeMoney(metrics, ratePerPiece, assignment.line?.hourly_cost),
   };
@@ -300,15 +279,10 @@ export async function loadStageBoard(
   const history: Array<{ date: string; target: number; actual: number }> = [];
 
   if (ids.length) {
-    const [{ data: allEntries }, { data: recentPlans }] = await Promise.all([
-      supabase.from("production_entries").select("qty").in("assignment_id", ids),
-      supabase
-        .from("daily_plans")
-        .select("plan_date, target_qty")
-        .in("assignment_id", ids)
-        .gte("plan_date", shiftDate(day, -13))
-        .lte("plan_date", day),
-    ]);
+    const { data: allEntries } = await supabase
+      .from("production_entries")
+      .select("qty")
+      .in("assignment_id", ids);
 
     cumulative = ((allEntries as Array<{ qty: number }>) ?? []).reduce(
       (sum, e) => sum + (e.qty ?? 0),
@@ -322,14 +296,13 @@ export async function loadStageBoard(
       .gte("entry_date", shiftDate(day, -13))
       .lte("entry_date", day);
 
+    // One day's target is the sum of the current admin targets on the lines
+    // running this stage, so the trend compares like with like.
+    const dailyTarget = lines.reduce((sum, l) => sum + l.metrics.plannedTotal, 0);
+
     const byDate = new Map<string, { target: number; actual: number }>();
-    for (const p of (recentPlans as Array<{ plan_date: string; target_qty: number }>) ?? []) {
-      const bucket = byDate.get(p.plan_date) ?? { target: 0, actual: 0 };
-      bucket.target += p.target_qty ?? 0;
-      byDate.set(p.plan_date, bucket);
-    }
     for (const e of (recentEntries as Array<{ entry_date: string; qty: number }>) ?? []) {
-      const bucket = byDate.get(e.entry_date) ?? { target: 0, actual: 0 };
+      const bucket = byDate.get(e.entry_date) ?? { target: dailyTarget, actual: 0 };
       bucket.actual += e.qty ?? 0;
       byDate.set(e.entry_date, bucket);
     }
