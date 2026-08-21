@@ -9,7 +9,11 @@ import {
   computeMetrics,
   computeMoney,
 } from "./metrics.ts";
-import { ENTRY_TIMES, PRODUCTION_HOURS_PER_DAY } from "./schedule.ts";
+import {
+  CARRY_FORWARD_SLOT,
+  ENTRY_TIMES,
+  PRODUCTION_HOURS_PER_DAY,
+} from "./schedule.ts";
 
 const HOURLY = { method: "hourly" as const };
 
@@ -74,6 +78,11 @@ describe("production schedule", () => {
     const lunch = frames.find((f) => f.start === "12:45");
     assert.equal(lunch?.end, "14:30"); // 105 clock minutes...
     assert.equal(lunch?.workMinutes, 60); // ...but still one production hour
+  });
+
+  it("records the evening entry at 7:00 PM, not 6:45", () => {
+    assert.ok(ENTRY_TIMES.includes("19:00"));
+    assert.ok(!(ENTRY_TIMES as readonly string[]).includes("18:45"));
   });
 
   it("keys slots by start time, so existing entries stay attached", () => {
@@ -161,6 +170,75 @@ describe("entry windows", () => {
     );
     assert.equal(m.openSlot, null);
     assert.equal(m.nextSlot?.key, "08:30");
+  });
+});
+
+
+describe("the last entry of the day is made the next morning", () => {
+  it("marks only the final slot as carrying forward", () => {
+    const frames = buildSlotFrames(HOURLY);
+    assert.equal(frames.filter((f) => f.carriesToNextDay).length, 1);
+    assert.equal(frames.at(-1)?.carriesToNextDay, true);
+    assert.equal(CARRY_FORWARD_SLOT?.end, "19:45");
+  });
+
+  it("never opens the final slot on the day itself", () => {
+    // Even at midnight the last slot stays shut while the day is "today".
+    for (const t of ["19:45", "20:30", "23:59"]) {
+      const slots = buildSlots({
+        assignment: hourly(80),
+        nowMinutes: at(t),
+        isToday: true,
+      });
+      assert.equal(slots.at(-1)?.state, "upcoming", `should still be shut at ${t}`);
+    }
+  });
+
+  it("opens the final slot once that day is in the past", () => {
+    const slots = buildSlots({
+      assignment: hourly(80),
+      nowMinutes: 24 * 60,
+      isToday: false,
+    });
+    assert.equal(slots.at(-1)?.state, "open");
+  });
+
+  it("never calls the carried slot overdue", () => {
+    const slots = buildSlots({
+      assignment: hourly(80),
+      nowMinutes: 24 * 60,
+      isToday: false,
+    });
+    assert.equal(slots.at(-1)?.overdue, false);
+  });
+
+  it("leaves nine entries available on a day of its own", () => {
+    // End of the working day, nothing recorded: nine can be filled now, the
+    // tenth waits for the morning. That is the "first day" rule.
+    const slots = buildSlots({
+      assignment: hourly(80),
+      nowMinutes: at("19:50"),
+      isToday: true,
+    });
+    assert.equal(slots.filter((s) => s.state === "open").length, 9);
+    assert.equal(slots.filter((s) => s.state === "upcoming").length, 1);
+  });
+
+  it("still counts the carried hour in the day's target and plan-to-date", () => {
+    // The output happened; only the paperwork moves. The MD's figures must
+    // not shrink just because the entry is made tomorrow.
+    const m = computeMetrics(
+      buildSlots({ assignment: hourly(80), nowMinutes: at("19:50"), isToday: true }),
+      at("19:50"),
+    );
+    assert.equal(m.plannedTotal, 800);
+    assert.equal(m.plannedToNow, 800);
+    assert.equal(m.totalSlots, 10);
+  });
+
+  it("does not carry forward for shift-based assignments", () => {
+    const frames = buildSlotFrames({ method: "shift" as const }, SHIFT_SLOTS);
+    assert.ok(frames.every((f) => !f.carriesToNextDay));
   });
 });
 

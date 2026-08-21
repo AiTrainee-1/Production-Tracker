@@ -33,7 +33,8 @@ section server-side. Row Level Security enforces the same rules in the database.
 2. Open **SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql).
    If your project predates a change, also run the migrations in
    [`supabase/migrations/`](supabase/migrations/) in order —
-   `001_usernames.sql` then `002_admin_targets.sql`.
+   `001_usernames.sql`, `002_admin_targets.sql`, then
+   `003_order_colour_and_line_category.sql`.
    It creates every table, the `updated_at` triggers, the auth-user → profile
    trigger, all RLS policies, and the `order-images` storage bucket.
    The script is idempotent — safe to re-run.
@@ -141,7 +142,7 @@ the end of each one:
 
 | | | | | | | | | | |
 |---|---|---|---|---|---|---|---|---|---|
-| 9:30 | 10:30 | 11:45 | 12:45 | 2:30 | 3:30 | 4:45 | 5:45 | 6:45 | 7:45 |
+| 9:30 | 10:30 | 11:45 | 12:45 | 2:30 | 3:30 | 4:45 | 5:45 | 7:00 | 7:45 |
 
 The gaps between some of those times are breaks — 15 min mid-morning, 45 min at
 lunch, 15 min mid-afternoon, 1h15 in total. Every slot counts as exactly one
@@ -159,6 +160,14 @@ They are two views of one number — fill in either and the other is worked out
 across the 10 production hours. This is the single source of truth: it is what
 the in-charge sees on their entry screen, and what every MD figure is measured
 against.
+
+**The last entry of the day is made the next morning.** The in-charge is off
+the floor by 7:45 PM, so that slot's window opens on the following working day.
+The line screen shows it as a *Carried forward* card above today's entry. The
+effect at the boundaries is exactly what the floor described: the first day
+takes nine entries, every day after that takes ten (yesterday's last one, then
+nine of today's), and the final day's last entry is made the morning after.
+The output still counts against the day it was produced, so no figure moves.
 
 **Entry.** The in-charge opens their line and records pieces for the slot that
 is currently due. A slot cannot be filled before its scheduled time, and

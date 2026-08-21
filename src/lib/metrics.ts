@@ -33,6 +33,8 @@ export type Slot = {
   state: SlotState;
   /** Open well past its entry time. */
   overdue: boolean;
+  /** This slot's entry is made the next morning, not at its own end time. */
+  carriesToNextDay: boolean;
   /** Planned output that should exist by "now", prorated inside a live slot. */
   plannedToNow: number;
 };
@@ -129,6 +131,8 @@ export function buildSlotFrames(
           end,
           // A shift carries no break model, so clock span is work span.
           workMinutes: Math.max(1, toMinutes(end) - toMinutes(start)),
+          // Shift entries are made at the end of their own shift.
+          carriesToNextDay: false,
         };
       });
   }
@@ -148,6 +152,11 @@ export type BuildSlotsInput = {
   shiftSlots?: ShiftSlot[];
   entries?: ProductionEntry[];
   nowMinutes: number;
+  /**
+   * Whether the day being built is today. On a past day the carry-forward
+   * slot is already enterable, because its "next morning" has arrived.
+   */
+  isToday?: boolean;
 };
 
 export function buildSlots({
@@ -155,6 +164,7 @@ export function buildSlots({
   shiftSlots = [],
   entries = [],
   nowMinutes,
+  isToday = true,
 }: BuildSlotsInput): Slot[] {
   const frames = buildSlotFrames(assignment, shiftSlots);
   const entryByKey = new Map(entries.map((e) => [e.slot_key, e]));
@@ -174,8 +184,10 @@ export function buildSlots({
     const entry = entryByKey.get(frame.key);
     const elapsed = elapsedInSlot(startMin, endMin, nowMinutes);
 
-    // Entry opens only once the scheduled time has been reached.
-    const reached = nowMinutes >= endMin;
+    // Entry opens once the scheduled time is reached — except for the last
+    // slot of the day, which is recorded the following morning.
+    const reached =
+      nowMinutes >= endMin && !(frame.carriesToNextDay && isToday);
     const state: SlotState = entry ? "filled" : reached ? "open" : "upcoming";
 
     return {
@@ -190,7 +202,11 @@ export function buildSlots({
       rejected: entry?.rejected_qty ?? 0,
       remarks: entry?.remarks ?? null,
       state,
-      overdue: state === "open" && nowMinutes >= endMin + OVERDUE_AFTER,
+      carriesToNextDay: frame.carriesToNextDay,
+      overdue:
+        state === "open" &&
+        !frame.carriesToNextDay &&
+        nowMinutes >= endMin + OVERDUE_AFTER,
       plannedToNow: Math.round((target * elapsed) / durationMin),
     };
   });

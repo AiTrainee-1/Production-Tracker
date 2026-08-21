@@ -54,6 +54,8 @@ export type ProductionLine = {
   id: string;
   code: string;
   name: string;
+  /** Which stage this line is filed under. */
+  category: ProductionStage;
   description: string | null;
   capacity: number | null;
   hourly_cost: number | null;

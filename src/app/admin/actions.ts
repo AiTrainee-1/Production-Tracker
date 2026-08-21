@@ -108,44 +108,45 @@ export async function createOrder(
     .single();
 
   if (error) {
-    return {
-      error:
-        error.code === "23505"
-          ? "That order number already exists."
-          : `Could not save the order: ${error.message}`,
-    };
+    // The same order number may repeat for a different colour, but not the
+    // same number and colour together.
+    if (error.code === "23505") {
+      return {
+        error: "This order already exists for this colour.",
+        fieldErrors: {
+          color: "Already used for this order number. Pick a different colour.",
+        },
+      };
+    }
+    return { error: `Could not save the order: ${error.message}` };
   }
 
   revalidateAll();
   redirect(`/admin/orders/${data.id}`);
 }
 
-export async function updateOrder(
+/** Order details are fixed after creation; only the status can be changed. */
+export async function updateOrderStatus(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
   await requireRole(["admin"]);
   const supabase = await createClient();
-  const id = str(formData, "id");
+
+  const status = str(formData, "status");
+  if (!["planned", "in_progress", "completed", "on_hold"].includes(status)) {
+    return { error: "Choose a valid status." };
+  }
 
   const { error } = await supabase
     .from("orders")
-    .update({
-      order_name: str(formData, "order_name"),
-      color: str(formData, "color") || null,
-      style: str(formData, "style") || null,
-      quantity: num(formData, "quantity") ?? 1,
-      rate_per_piece: num(formData, "rate_per_piece"),
-      delivery_date: str(formData, "delivery_date") || null,
-      status: str(formData, "status") || "planned",
-      notes: str(formData, "notes") || null,
-    })
-    .eq("id", id);
+    .update({ status })
+    .eq("id", str(formData, "id"));
 
   if (error) return { error: error.message };
 
   revalidateAll();
-  return { ok: true, message: "Order updated." };
+  return { ok: true, message: "Status updated." };
 }
 
 export async function deleteOrder(formData: FormData) {
@@ -282,6 +283,7 @@ export async function saveLine(
   const payload = {
     code: str(formData, "code").toUpperCase(),
     name: str(formData, "name"),
+    category: (str(formData, "category") || "production") as ProductionStage,
     description: str(formData, "description") || null,
     capacity: num(formData, "capacity"),
     hourly_cost: num(formData, "hourly_cost"),

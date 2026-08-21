@@ -11,14 +11,16 @@ import {
 import { ActionForm, ConfirmButton, FormStatus } from "@/components/ui/action-form";
 import { Checkbox, Field, Input, Label, Select, SubmitButton } from "@/components/ui/primitives";
 import { Badge, Card, CardBody, CardHeader } from "@/components/ui/surface";
-import type { ProductionLine, Profile } from "@/lib/types";
+import { STAGES, STAGE_LABEL, type ProductionLine, type ProductionStage, type Profile } from "@/lib/types";
 
-export function NewLineForm() {
+export function NewLineForm({ category }: { category?: ProductionStage }) {
   return (
     <Card>
       <CardHeader
-        title="Add a production line"
-        description="Lines are shared across every order and stage."
+        title={
+          category ? `Add a ${STAGE_LABEL[category].toLowerCase()} line` : "Add a production line"
+        }
+        description="Lines are shared across every order."
         icon={Plus}
       />
       <CardBody>
@@ -26,7 +28,21 @@ export function NewLineForm() {
           {(state) => (
             <>
               <FormStatus state={state} />
+              {category ? (
+                <input type="hidden" name="category" value={category} />
+              ) : null}
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {!category && (
+                  <Field label="Section" htmlFor="category" required>
+                    <Select id="category" name="category" defaultValue="production">
+                      {STAGES.map((st) => (
+                        <option key={st} value={st}>
+                          {STAGE_LABEL[st]}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
                 <Field label="Code" htmlFor="code" required hint="Short, e.g. L1">
                   <Input id="code" name="code" required maxLength={12} placeholder="L1" />
                 </Field>
@@ -200,6 +216,19 @@ export function LineRow({
                 <FormStatus state={state} />
                 <input type="hidden" name="id" value={line.id} />
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field label="Section" htmlFor={`${line.id}-category`}>
+                    <Select
+                      id={`${line.id}-category`}
+                      name="category"
+                      defaultValue={line.category}
+                    >
+                      {STAGES.map((st) => (
+                        <option key={st} value={st}>
+                          {STAGE_LABEL[st]}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
                   <Field label="Code" htmlFor={`${line.id}-code`} required>
                     <Input id={`${line.id}-code`} name="code" defaultValue={line.code} required />
                   </Field>

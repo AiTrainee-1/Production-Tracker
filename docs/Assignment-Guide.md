@@ -48,10 +48,11 @@ Two things about this shape are worth knowing, because they surprise people:
 once. From then on they automatically get every order and every stage that Line
 1 runs. You never re-assign the person per order.
 
-**Lines are not locked to a stage.** The seeded names (`CHK`, `IRN`, `PCK`)
-are a convention, not a rule. Any line can be assigned to any stage. If your
-checking happens on the stitching floor, assign `L1` to the Checking stage and
-it works exactly the same.
+**A line's section is filing, not a restriction.** On **Admin → Production
+Lines** every line sits under one of the four stages, which is how you manage
+them separately. That is organisation only — any line can still be assigned to
+any stage. If your checking happens on the stitching floor, assign `L1` to the
+Checking stage and it works exactly the same.
 
 ## 3. The process
 
@@ -117,7 +118,7 @@ Four fields:
 |---|---|---|
 | **Production line** | Yes | Which line runs this stage. Lines already on this stage of this order are hidden, so you can't double-assign. |
 | **Line in-charge** | No | A shortcut. Picking someone here adds them to the *line* — the same as doing it from the Production Lines page. Leave it alone if the line already has its in-charge. |
-| **Input method** | Yes | **Hourly** — output is entered at the 10 scheduled times (9:30, 10:30, 11:45, 12:45, 2:30, 3:30, 4:45, 5:45, 6:45, 7:45). **Shift-based** — one entry per shift, using a shift timing set. |
+| **Input method** | Yes | **Hourly** — output is entered at the 10 scheduled times (9:30, 10:30, 11:45, 12:45, 2:30, 3:30, 4:45, 5:45, 7:00, 7:45). The 7:45 entry is made the next morning. **Shift-based** — one entry per shift, using a shift timing set. |
 | **Order target** | Yes, in practice | A **one day target** and a **one hour target**. Fill in either — the other is worked out across the 10 production hours. Without it the in-charge can still record output, but there is nothing to measure it against. |
 | **Total pieces for this stage** | No | The whole run on this line, not a daily figure. Reference only. |
 
@@ -163,6 +164,8 @@ Production Lines page. Neither needed touching here.
 | Removing an assignment removes its recorded output | The confirmation says so — it cannot be undone |
 | A recorded entry cannot be changed by the in-charge | Enforced in the database, not just the UI |
 | A line with no in-charge can't record anything | Amber warning on the order page and the Admin overview |
+| The same order number may repeat with a different colour | Allowed by design |
+| The same order number **and** colour cannot repeat | "This order already exists for this colour." |
 
 ## 6. Changing things later
 

@@ -10,7 +10,7 @@ import {
 } from "@/app/admin/actions";
 import { ActionForm, ConfirmButton, FormStatus } from "@/components/ui/action-form";
 import { Checkbox, Field, Input, Label, Select, SubmitButton } from "@/components/ui/primitives";
-import { Alert, Badge, Card, CardBody, CardHeader } from "@/components/ui/surface";
+import { Alert, Badge, Card, CardBody } from "@/components/ui/surface";
 import { formatNumber } from "@/lib/metrics";
 import {
   ENTRY_TIMES,
@@ -251,6 +251,7 @@ function MethodFields({
 export function AssignLineForm({
   orderId,
   stage,
+  stageLabel,
   lines,
   templates,
   incharges,
@@ -258,6 +259,7 @@ export function AssignLineForm({
 }: {
   orderId: string;
   stage: ProductionStage;
+  stageLabel: string;
   lines: ProductionLine[];
   templates: TemplateWithSlots[];
   incharges: Profile[];
@@ -267,14 +269,27 @@ export function AssignLineForm({
     (l) => l.is_active && !assignedLineIds.includes(l.id),
   );
 
+  // Collapsed by default — assigning is occasional, reviewing is constant.
   return (
     <Card>
-      <CardHeader
-        title="Assign a production line"
-        description="Choose the line, who runs it, how output is entered, and the target."
-        icon={Plus}
-      />
-      <CardBody>
+      <details className="group">
+        <summary className="flex min-h-14 items-center gap-2.5 px-4 py-3 text-sm font-semibold text-ink sm:px-5">
+          <Plus className="size-4 shrink-0 text-brand-400" aria-hidden />
+          <span className="min-w-0 flex-1">
+            Assign a production line
+            <span className="ml-1.5 font-normal text-ink-muted">
+              to {stageLabel.toLowerCase()}
+            </span>
+          </span>
+          <span className="text-xs font-medium text-brand-600 group-open:hidden">
+            Expand
+          </span>
+          <span className="hidden text-xs font-medium text-brand-600 group-open:inline">
+            Collapse
+          </span>
+        </summary>
+
+        <CardBody className="border-t border-line">
         {available.length === 0 ? (
           <Alert tone="info">
             Every active line is already assigned to this stage.
@@ -359,7 +374,8 @@ export function AssignLineForm({
             )}
           </ActionForm>
         )}
-      </CardBody>
+        </CardBody>
+      </details>
     </Card>
   );
 }

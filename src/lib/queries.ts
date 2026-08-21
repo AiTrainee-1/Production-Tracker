@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   aggregateMetrics,
   buildSlots,
+  type Slot,
   buildTimeline,
   computeMetrics,
   computeMoney,
@@ -218,6 +219,7 @@ function buildLinePerformance(
   ctx: DayContext,
   nowMinutes: number,
   ratePerPiece: number | null,
+  isToday = true,
 ): LinePerformance {
   // Targets come straight off the assignment - what the admin set is what
   // the in-charge sees and what the MD is measured against.
@@ -228,6 +230,7 @@ function buildLinePerformance(
       : [],
     entries: ctx.entries.get(assignment.id) ?? [],
     nowMinutes,
+    isToday,
   });
 
   const metrics = computeMetrics(slots, nowMinutes);
@@ -266,8 +269,9 @@ export async function loadStageBoard(
   );
 
   const ctx = await loadDayContext(assignments, day);
+  const isToday = day === now.date;
   const lines = assignments.map((a) =>
-    buildLinePerformance(a, ctx, nowMinutes, order.rate_per_piece),
+    buildLinePerformance(a, ctx, nowMinutes, order.rate_per_piece, isToday),
   );
 
   const totals = aggregateMetrics(lines.map((l) => l.metrics));
@@ -327,6 +331,123 @@ export async function loadStageBoard(
     pending: Math.max(0, order.quantity - cumulative),
     history,
   };
+}
+
+
+/**
+ * The previous production day's final entry, which by design is made the
+ * following morning. Returns null when there is nothing outstanding.
+ */
+export async function loadCarryForward(assignmentId: string): Promise<{
+  date: string;
+  slot: Slot;
+} | null> {
+  const assignment = await fetchAssignment(assignmentId);
+  if (!assignment || assignment.method !== "hourly") return null;
+
+  const supabase = await createClient();
+  const today = factoryNow().date;
+
+  // The most recent day this line actually produced anything.
+  const { data: recent } = await supabase
+    .from("production_entries")
+    .select("entry_date")
+    .eq("assignment_id", assignmentId)
+    .lt("entry_date", today)
+    .order("entry_date", { ascending: false })
+    .limit(1);
+
+  const lastDay = (recent as Array<{ entry_date: string }> | null)?.[0]?.entry_date;
+  if (!lastDay) return null;
+
+  const { data: entries } = await supabase
+    .from("production_entries")
+    .select("*")
+    .eq("assignment_id", assignmentId)
+    .eq("entry_date", lastDay);
+
+  const slots = buildSlots({
+    assignment,
+    entries: (entries as ProductionEntry[]) ?? [],
+    // That day is over, and its "next morning" has arrived.
+    nowMinutes: 24 * 60,
+    isToday: false,
+  });
+
+  const carried = slots.find((s) => s.carriesToNextDay);
+  if (!carried || carried.state === "filled") return null;
+
+  return { date: lastDay, slot: carried };
+}
+
+/**
+ * One row per order for the MD's home list: the order plus its Production
+ * stage figures for the day.
+ */
+export type OrderSummary = {
+  order: Order;
+  metrics: StageMetrics;
+  money: MoneyImpact | null;
+  lineCount: number;
+  cumulative: number;
+  pending: number;
+};
+
+export async function loadOrderSummaries(date?: string): Promise<OrderSummary[]> {
+  const supabase = await createClient();
+  const orders = await fetchOrders();
+  if (orders.length === 0) return [];
+
+  const now = factoryNow();
+  const day = date ?? now.date;
+  const nowMinutes = day === now.date ? now.minutes : day < now.date ? 24 * 60 : 0;
+
+  const { data: assignmentData } = await supabase
+    .from("order_assignments")
+    .select("*, line:production_lines(*), order:orders(*)")
+    .eq("stage", "production")
+    .eq("is_active", true);
+
+  const assignments = (assignmentData as AssignmentRow[]) ?? [];
+  const ctx = await loadDayContext(assignments, day);
+
+  // All-time production output per order, for the pending figure.
+  const ids = assignments.map((a) => a.id);
+  const byAssignment = new Map<string, string>(
+    assignments.map((a) => [a.id, a.order_id]),
+  );
+  const cumulativeByOrder = new Map<string, number>();
+
+  if (ids.length) {
+    const { data: allEntries } = await supabase
+      .from("production_entries")
+      .select("assignment_id, qty")
+      .in("assignment_id", ids);
+
+    for (const row of (allEntries as Array<{ assignment_id: string; qty: number }>) ?? []) {
+      const orderId = byAssignment.get(row.assignment_id);
+      if (!orderId) continue;
+      cumulativeByOrder.set(orderId, (cumulativeByOrder.get(orderId) ?? 0) + (row.qty ?? 0));
+    }
+  }
+
+  return orders.map((order) => {
+    const mine = assignments.filter((a) => a.order_id === order.id);
+    const perLine = mine.map((a) =>
+      buildLinePerformance(a, ctx, nowMinutes, order.rate_per_piece, day === now.date),
+    );
+    const metrics = aggregateMetrics(perLine.map((l) => l.metrics));
+    const cumulative = cumulativeByOrder.get(order.id) ?? 0;
+
+    return {
+      order,
+      metrics,
+      money: computeMoney(metrics, order.rate_per_piece, null),
+      lineCount: mine.length,
+      cumulative,
+      pending: Math.max(0, order.quantity - cumulative),
+    };
+  });
 }
 
 /** Compact today-at-a-glance figures across every active order. */
@@ -420,6 +541,7 @@ export async function loadAssignmentDay(
       ctx,
       nowMinutes,
       assignment.order?.rate_per_piece ?? null,
+      day === now.date,
     ),
     shiftSlots: assignment.shift_template_id
       ? (ctx.shiftSlots.get(assignment.shift_template_id) ?? [])

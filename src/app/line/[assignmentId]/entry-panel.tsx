@@ -19,19 +19,34 @@ export function OpenSlotCard({
   assignmentId,
   date,
   slot,
+  carriedFrom,
 }: {
   assignmentId: string;
   date: string;
   slot: Slot;
+  /** Set when this is yesterday's final hour, being recorded this morning. */
+  carriedFrom?: string;
 }) {
   return (
-    <Card className="border-brand-300 shadow-raised">
+    <Card
+      className={carriedFrom ? "border-clay-300 shadow-raised" : "border-brand-300 shadow-raised"}
+    >
       <CardHeader
-        title={`Record output — ${slot.label}`}
-        description={`${formatClock(slot.start)} to ${formatClock(slot.end)} · target ${formatNumber(slot.target)} pieces`}
+        title={
+          carriedFrom
+            ? `Carried forward — ${slot.label}`
+            : `Record output — ${slot.label}`
+        }
+        description={
+          carriedFrom
+            ? `The final hour of ${carriedFrom} (${formatClock(slot.start)} to ${formatClock(slot.end)}) · target ${formatNumber(slot.target)} pieces`
+            : `${formatClock(slot.start)} to ${formatClock(slot.end)} · target ${formatNumber(slot.target)} pieces`
+        }
         icon={Clock}
         action={
-          slot.overdue ? (
+          carriedFrom ? (
+            <Badge tone="clay">Yesterday</Badge>
+          ) : slot.overdue ? (
             <Badge tone="clay">Overdue</Badge>
           ) : (
             <Badge tone="brand">Due now</Badge>
@@ -53,12 +68,12 @@ export function OpenSlotCard({
             <div className="grid gap-4 sm:grid-cols-[1.2fr_1fr]">
               <Field
                 label="Pieces produced"
-                htmlFor="open-qty"
+                htmlFor={`open-qty-${date}`}
                 required
                 error={state.fieldErrors?.qty}
               >
                 <Input
-                  id="open-qty"
+                  id={`open-qty-${date}`}
                   name="qty"
                   type="number"
                   min={0}
@@ -71,9 +86,9 @@ export function OpenSlotCard({
                 />
               </Field>
 
-              <Field label="Rejected pieces" htmlFor="open-rejected">
+              <Field label="Rejected pieces" htmlFor={`open-rejected-${date}`}>
                 <Input
-                  id="open-rejected"
+                  id={`open-rejected-${date}`}
                   name="rejected_qty"
                   type="number"
                   min={0}
@@ -85,9 +100,9 @@ export function OpenSlotCard({
               </Field>
             </div>
 
-            <Field label="Remarks" htmlFor="open-remarks" className="mt-4">
+            <Field label="Remarks" htmlFor={`open-remarks-${date}`} className="mt-4">
               <Textarea
-                id="open-remarks"
+                id={`open-remarks-${date}`}
                 name="remarks"
                 rows={2}
                 placeholder="Machine breakdown, absentees, style change…"
@@ -120,6 +135,13 @@ const STATE_META: Record<
   open: { label: "Due now", tone: "clay", Icon: Clock },
   upcoming: { label: "Not open yet", tone: "neutral", Icon: Lock },
 };
+
+function slotStateLabel(slot: Slot): string {
+  if (slot.state === "upcoming" && slot.carriesToNextDay) {
+    return "Entered tomorrow morning";
+  }
+  return STATE_META[slot.state].label;
+}
 
 function SlotRow({ slot }: { slot: Slot }) {
   const meta = STATE_META[slot.state];
@@ -155,7 +177,7 @@ function SlotRow({ slot }: { slot: Slot }) {
             </span>
           </p>
           <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-            <Badge tone={meta.tone}>{meta.label}</Badge>
+            <Badge tone={meta.tone}>{slotStateLabel(slot)}</Badge>
             <span className="tnum">Target {formatNumber(slot.target)}</span>
             {slot.rejected > 0 && (
               <span className="tnum">Rejected {formatNumber(slot.rejected)}</span>

@@ -57,6 +57,18 @@
   --color-clay-800: #6a3d2e;
   --color-clay-900: #4c2b21;
 
+  /* --- Azure: #4FB3F6, taken from the logo. Used to tell KPI cards apart. */
+  --color-azure-50: #eef8ff;
+  --color-azure-100: #d9efff;
+  --color-azure-200: #b6e0fe;
+  --color-azure-300: #7fc9fb;
+  --color-azure-400: #4fb3f6;
+  --color-azure-500: #2795e0;
+  --color-azure-600: #1a76b8;
+  --color-azure-700: #175f93;
+  --color-azure-800: #164e77;
+  --color-azure-900: #143f60;
+
   /* --- Semantic surfaces --------------------------------------------- */
   --color-canvas: #f4f7f9;
   --color-surface: #ffffff;

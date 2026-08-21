@@ -46,6 +46,8 @@ create table if not exists public.production_lines (
   id          uuid primary key default gen_random_uuid(),
   code        text not null unique,
   name        text not null,
+  -- Which stage this line is filed under on the admin page.
+  category    public.production_stage not null default 'production',
   description text,
   capacity    integer,
   hourly_cost numeric(12,2),
@@ -80,7 +82,9 @@ create table if not exists public.shift_slots (
 
 create table if not exists public.orders (
   id             uuid primary key default gen_random_uuid(),
-  order_number   text not null unique,
+  -- Not unique on its own: the same order number may repeat for a
+  -- different colour. See the (order_number, colour) index below.
+  order_number   text not null,
   order_name     text not null,
   color          text,
   style          text,
@@ -162,6 +166,13 @@ create table if not exists public.production_entries (
 
 create unique index if not exists profiles_username_lower_key
   on public.profiles (lower(username));
+
+-- One row per order number + colour.
+create unique index if not exists orders_number_colour_key
+  on public.orders (order_number, lower(coalesce(color, '')));
+
+create index if not exists idx_production_lines_category
+  on public.production_lines (category, code);
 
 create index if not exists idx_assignments_order  on public.order_assignments (order_id, stage);
 create index if not exists idx_assignments_line   on public.order_assignments (line_id);

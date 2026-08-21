@@ -118,7 +118,7 @@ export function StageBoardView({
           value={formatNumber(totals.actualTotal)}
           unit="pcs"
           icon={PackageCheck}
-          accent={totals.status === "behind" ? "behind" : "ahead"}
+          accent="azure"
           progress={totals.achievement}
           progressTone={totals.status === "behind" ? "behind" : "ahead"}
           hint={`Plan by now: ${formatNumber(totals.plannedToNow)} pcs`}
@@ -127,7 +127,7 @@ export function StageBoardView({
           label="Achievement"
           value={percent(totals.achievement)}
           icon={Gauge}
-          accent="neutral"
+          accent="sage"
           trend={<StatusPill status={totals.status} size="sm" />}
         />
         <KpiCard
@@ -135,7 +135,7 @@ export function StageBoardView({
           value={formatNumber(board.pending)}
           unit="pcs"
           icon={Layers}
-          accent="neutral"
+          accent="clay"
           progress={orderProgress}
           hint={`${formatNumber(board.cumulative)} of ${formatNumber(order.quantity)} done`}
         />
@@ -144,7 +144,7 @@ export function StageBoardView({
           value={formatNumber(totals.projected)}
           unit="pcs"
           icon={TrendingUp}
-          accent={totals.projected >= totals.plannedTotal ? "ahead" : "behind"}
+          accent="slate"
           hint={
             noPlan
               ? "Set a plan to compare"
@@ -159,7 +159,7 @@ export function StageBoardView({
             totals.status === "ahead"
               ? "ahead"
               : totals.status === "behind"
-                ? "behind"
+                ? "loss"
                 : "neutral"
           }
           trend={

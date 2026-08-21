@@ -12,7 +12,7 @@ import { StatusPill } from "@/components/status-pill";
 import { Alert, Badge, Card, CardBody } from "@/components/ui/surface";
 import { requireRole } from "@/lib/auth";
 import { formatNumber, formatSigned, percent } from "@/lib/metrics";
-import { loadAssignmentDay } from "@/lib/queries";
+import { loadAssignmentDay, loadCarryForward } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
 import { factoryNow, formatClock, formatDate } from "@/lib/time";
 import { STAGE_LABEL } from "@/lib/types";
@@ -37,7 +37,10 @@ export default async function LineAssignmentPage({
   const profile = await requireRole(["line_incharge", "admin"]);
   const { assignmentId } = await params;
 
-  const day = await loadAssignmentDay(assignmentId);
+  const [day, carried] = await Promise.all([
+    loadAssignmentDay(assignmentId),
+    loadCarryForward(assignmentId),
+  ]);
   if (!day) notFound();
 
   // Line in-charges may only open lines they actually run.
@@ -159,6 +162,16 @@ export default async function LineAssignmentPage({
         </Alert>
       )}
 
+      {/* Yesterday's final hour is recorded this morning, by design. */}
+      {carried && (
+        <OpenSlotCard
+          assignmentId={assignment.id}
+          date={carried.date}
+          slot={carried.slot}
+          carriedFrom={formatDate(carried.date)}
+        />
+      )}
+
       {/* --------------------------------------------------- entry point */}
       {metrics.openSlot ? (
         <OpenSlotCard
@@ -167,11 +180,20 @@ export default async function LineAssignmentPage({
           slot={metrics.openSlot}
         />
       ) : metrics.nextSlot ? (
-        <Alert tone="info" title={`Next entry at ${formatClock(metrics.nextSlot.end)}`}>
+        <Alert
+          tone="info"
+          title={
+            metrics.nextSlot.carriesToNextDay
+              ? `${metrics.nextSlot.label} is recorded tomorrow morning`
+              : `Next entry at ${formatClock(metrics.nextSlot.end)}`
+          }
+        >
           {metrics.nextSlot.label} covers {formatClock(metrics.nextSlot.start)} to{" "}
           {formatClock(metrics.nextSlot.end)}, target{" "}
-          {formatNumber(metrics.nextSlot.target)} pieces. The form opens at{" "}
-          {formatClock(metrics.nextSlot.end)}.
+          {formatNumber(metrics.nextSlot.target)} pieces.{" "}
+          {metrics.nextSlot.carriesToNextDay
+            ? "The last hour of the day is always entered the next morning."
+            : `The form opens at ${formatClock(metrics.nextSlot.end)}.`}
         </Alert>
       ) : (
         <Alert tone="success" title="All entries recorded for today">

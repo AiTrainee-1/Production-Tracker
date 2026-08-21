@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Factory, Clock, Target, Users } from "lucide-react";
+import { ArrowLeft, Clock, Factory, Layers, PackageOpen, Target, Users } from "lucide-react";
 
 import {
   AssignLineForm,
@@ -10,7 +10,7 @@ import {
 } from "@/app/admin/orders/[id]/assignment-forms";
 import {
   DeleteOrderButton,
-  OrderEditForm,
+  OrderStatusForm,
 } from "@/app/admin/orders/[id]/order-edit-form";
 import { OrderThumb } from "@/components/order-thumb";
 import { STAGE_ICON, StageTabs } from "@/components/stage-tabs";
@@ -22,6 +22,7 @@ import {
   CardHeader,
   EmptyState,
 } from "@/components/ui/surface";
+import { KpiCard } from "@/components/kpi-card";
 import { formatNumber } from "@/lib/metrics";
 import {
   fetchAssignmentsForOrder,
@@ -86,6 +87,14 @@ export default async function AdminOrderDetailPage({
   const incharges = profiles.filter((p) => p.role === "line_incharge" && p.is_active);
   const StageIcon = STAGE_ICON[stage];
 
+  // "Assigned" is per stage: every stage has to process the whole order, so
+  // each one is measured against the full order quantity.
+  const assignedPcs = stageAssignments.reduce(
+    (sum, a) => sum + (a.target_quantity ?? 0),
+    0,
+  );
+  const unassignedPcs = Math.max(0, order.quantity - assignedPcs);
+
   return (
     <div className="space-y-5">
       <Link
@@ -138,6 +147,39 @@ export default async function AdminOrderDetailPage({
           active={stage}
           badges={counts}
           hrefFor={(s) => `/admin/orders/${order.id}?stage=${s}`}
+        />
+      </div>
+
+      {/* ------------------------------------ assigned vs unassigned pieces */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <KpiCard
+          label="Order PCS"
+          value={formatNumber(order.quantity)}
+          unit="pcs"
+          icon={Layers}
+          accent="brand"
+          hint="Total quantity on this order"
+        />
+        <KpiCard
+          label="Assigned PCS"
+          value={formatNumber(assignedPcs)}
+          unit="pcs"
+          icon={Factory}
+          accent="neutral"
+          progress={order.quantity > 0 ? assignedPcs / order.quantity : 0}
+          hint={`Across ${stageAssignments.length} ${STAGE_LABEL[stage].toLowerCase()} line${stageAssignments.length === 1 ? "" : "s"}`}
+        />
+        <KpiCard
+          label="Unassigned PCS"
+          value={formatNumber(unassignedPcs)}
+          unit="pcs"
+          icon={PackageOpen}
+          accent={unassignedPcs > 0 ? "behind" : "ahead"}
+          hint={
+            unassignedPcs > 0
+              ? "Still to be given to a line"
+              : "Fully assigned"
+          }
         />
       </div>
 
@@ -238,6 +280,7 @@ export default async function AdminOrderDetailPage({
       <AssignLineForm
         orderId={order.id}
         stage={stage}
+        stageLabel={STAGE_LABEL[stage]}
         lines={lines}
         templates={templates}
         incharges={incharges}
@@ -248,9 +291,9 @@ export default async function AdminOrderDetailPage({
       <Card>
         <CardHeader
           title="Order settings"
-          description="Update the order details or remove it from the system."
+          description="Order details are fixed after creation. Only the status can be changed."
         />
-        <OrderEditForm order={order} />
+        <OrderStatusForm order={order} />
         <div className="border-t border-line px-4 py-3 sm:px-5">
           <DeleteOrderButton order={order} />
         </div>
